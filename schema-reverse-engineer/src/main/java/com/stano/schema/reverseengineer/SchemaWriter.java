@@ -7,6 +7,7 @@ import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.Function;
 import com.stano.schema.model.Key;
 import com.stano.schema.model.KeyType;
+import com.stano.schema.model.OtherSql;
 import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Schema;
@@ -56,8 +57,7 @@ public class SchemaWriter {
 """
 <database xmlns="http://stano.com/database"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-          xsi:schemaLocation="http://stano.com/database http://schema.stano.com/schema.xsd"
-          version="1.0">\
+          xsi:schemaLocation="http://stano.com/database http://schema.stano.com/schema.xsd">\
 """);
 
     // Tables, functions and procedures in the default schema ("public", or with no schema name
@@ -141,6 +141,14 @@ public class SchemaWriter {
       }
     }
 
+    for (OtherSql other : schema.getOtherSql()) {
+      if (!first) {
+        out.println();
+      }
+      first = false;
+      outputOtherSql(other);
+    }
+
     out.println("</database>");
   }
 
@@ -153,21 +161,34 @@ public class SchemaWriter {
         : schemaName;
   }
 
+  // The XSD's databaseType values have no underscore (sqlserver, not sql_server).
+  private static String xmlName(DatabaseType databaseType) {
+    return databaseType.toString().toLowerCase().replace("_", "");
+  }
+
   private void outputView(View view) {
     String databaseType =
         view.getDatabaseType() == null
             ? ""
-            : " databaseType=\"" + view.getDatabaseType().toString().toLowerCase() + "\"";
+            : " databaseType=\"" + xmlName(view.getDatabaseType()) + "\"";
     out.printf(
         "  <view name=\"%s\"%s>%s</view>\n",
         escapeAttr(view.getName()), databaseType, cdata(view.getSql()));
   }
 
+  private void outputOtherSql(OtherSql other) {
+    String databaseType =
+        other.getDatabaseType() == null
+            ? ""
+            : " databaseType=\"" + xmlName(other.getDatabaseType()) + "\"";
+    out.printf(
+        "  <otherSql%s order=\"%s\">%s</otherSql>\n",
+        databaseType, other.getOrder().toString().toLowerCase(), cdata(other.getSql()));
+  }
+
   private void outputRoutine(String tag, String name, DatabaseType databaseType, String sql) {
     out.printf("  <%s name=\"%s\">\n", tag, escapeAttr(name));
-    out.printf(
-        "    <sql databaseType=\"%s\">%s</sql>\n",
-        databaseType.toString().toLowerCase(), cdata(sql));
+    out.printf("    <sql databaseType=\"%s\">%s</sql>\n", xmlName(databaseType), cdata(sql));
     out.printf("  </%s>\n", tag);
   }
 
@@ -348,7 +369,7 @@ public class SchemaWriter {
         escapeAttr(constraint.getName()),
         constraint.getDatabaseType() == null
             ? ""
-            : " databaseType=\"" + constraint.getDatabaseType().toString().toLowerCase() + "\"");
+            : " databaseType=\"" + xmlName(constraint.getDatabaseType()) + "\"");
     out.printf("        %s\n", cdata("\n        " + constraint.getSql() + "\n        "));
     out.printf("      </constraint>\n");
   }

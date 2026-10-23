@@ -13,6 +13,8 @@ import com.stano.schema.model.Function;
 import com.stano.schema.model.Key;
 import com.stano.schema.model.KeyColumn;
 import com.stano.schema.model.KeyType;
+import com.stano.schema.model.OtherSql;
+import com.stano.schema.model.OtherSqlOrder;
 import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.RelationType;
@@ -203,6 +205,26 @@ public class SchemaWriterTest {
     assertTrue(reparsed.getFunctions().get(0).getSql().contains("arr[1:2]]>1"));
     assertEquals(DatabaseType.POSTGRESQL, reparsed.getFunctions().get(0).getDatabaseType());
     assertEquals("p1", reparsed.getProcedures().get(0).getName());
+  }
+
+  @Test
+  @DisplayName("otherSql round-trips with its database type and order, including a ]]> inside")
+  void otherSqlRoundTrips() {
+    Schema schema = new Schema(null);
+    schema.addTable(tableWithPrimaryKey(schema, "t"));
+    schema.addOtherSql(
+        new OtherSql(
+            DatabaseType.SQL_SERVER,
+            OtherSqlOrder.BOTTOM,
+            "create trigger trg on t after insert as select 1 where 'a]]>b' = 'x'"));
+
+    Schema reparsed = reparse(write(schema));
+
+    assertEquals(1, reparsed.getOtherSql().size());
+    OtherSql other = reparsed.getOtherSql().get(0);
+    assertEquals(DatabaseType.SQL_SERVER, other.getDatabaseType());
+    assertEquals(OtherSqlOrder.BOTTOM, other.getOrder());
+    assertTrue(other.getSql().contains("a]]>b"));
   }
 
   @Test

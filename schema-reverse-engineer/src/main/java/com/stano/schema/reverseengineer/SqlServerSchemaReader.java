@@ -8,6 +8,8 @@ import com.stano.schema.model.Function;
 import com.stano.schema.model.Key;
 import com.stano.schema.model.KeyColumn;
 import com.stano.schema.model.KeyType;
+import com.stano.schema.model.OtherSql;
+import com.stano.schema.model.OtherSqlOrder;
 import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.View;
@@ -60,6 +62,7 @@ final class SqlServerSchemaReader {
     populateKeys(schema, connection, dbSchema);
     populateRoutines(schema, connection, dbSchema);
     populateViews(schema, connection, dbSchema);
+    populateTriggers(schema, connection, dbSchema);
   }
 
   private void populateColumns(Schema schema, Connection connection, String dbSchema)
@@ -136,8 +139,14 @@ final class SqlServerSchemaReader {
           LOGGER, "Column {} has unsupported type '{}' - falling back to text", location, typeName);
       columnType = ColumnType.TEXT;
     }
-    if (typeName.equals("money") || typeName.equals("smallmoney")) {
-      Warnings.warn(LOGGER, "Column {} is {} - exported as decimal", location, typeName);
+    switch (typeName) {
+      case "money", "smallmoney" ->
+          Warnings.warn(LOGGER, "Column {} is {} - exported as decimal", location, typeName);
+      case "rowversion", "timestamp", "image" ->
+          Warnings.warn(LOGGER, "Column {} is {} - exported as binary", location, typeName);
+      case "smalldatetime" ->
+          Warnings.warn(LOGGER, "Column {} is smalldatetime - exported as datetime", location);
+      default -> {}
     }
 
     if (row.identity()) {
@@ -346,6 +355,18 @@ final class SqlServerSchemaReader {
             }
             continue;
           }
+          // The generator emits SQL Server's defaults (clustered primary key, nonclustered
+          // everything else), so only a departure from those is information lost.
+          boolean clustered = type == CLUSTERED;
+          if (clustered != (rs.getInt("is_primary") != 0) && skipped.add(table + "." + index)) {
+            Warnings.warn(
+                LOGGER,
+                "Index {}.{} is {} - exported with the default ({})",
+                table,
+                index,
+                clustered ? "a clustered non-primary index" : "a nonclustered primary key",
+                clustered ? "nonclustered" : "clustered");
+          }
           rows.add(
               new IndexRow(
                   table,
@@ -429,6 +450,41 @@ final class SqlServerSchemaReader {
           } else {
             schema.addFunction(new Function(dbSchema, name, DatabaseType.SQL_SERVER, sql));
           }
+        }
+      }
+    }
+  }
+
+  /**
+   * Reads table DML triggers as their full {@code CREATE TRIGGER} text from {@code
+   * sys.sql_modules}. The model's {@code Trigger} is only a body snippet the generator wraps in its
+   * own header, which can't represent a hand-written trigger (several events, its own name), so
+   * each is exported verbatim as bottom-ordered {@code otherSql}, after the tables it refers to.
+   * Database-level DDL triggers and CLR triggers are skipped.
+   */
+  private void populateTriggers(Schema schema, Connection connection, String dbSchema)
+      throws SQLException {
+    try (var statement =
+        connection.prepareStatement(
+            "SELECT tr.name AS name, m.definition AS definition"
+                + " FROM sys.triggers tr"
+                + " JOIN sys.tables t ON t.object_id = tr.parent_id"
+                + " JOIN sys.sql_modules m ON m.object_id = tr.object_id"
+                + " WHERE tr.parent_class = 1 AND tr.is_ms_shipped = 0"
+                + " AND t.schema_id = SCHEMA_ID(?)"
+                + " ORDER BY t.name, tr.name")) {
+      statement.setString(1, dbSchema);
+      try (var rs = statement.executeQuery()) {
+        while (rs.next()) {
+          String name = rs.getString("name");
+          String definition = rs.getString("definition");
+          if (definition == null) {
+            Warnings.warn(
+                LOGGER, "Definition of trigger {} is not visible (encrypted?) - skipping it", name);
+            continue;
+          }
+          schema.addOtherSql(
+              new OtherSql(DatabaseType.SQL_SERVER, OtherSqlOrder.BOTTOM, definition.strip()));
         }
       }
     }
