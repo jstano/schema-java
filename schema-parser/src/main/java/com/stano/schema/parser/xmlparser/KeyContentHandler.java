@@ -38,7 +38,9 @@ public class KeyContentHandler extends AbstractContentHandler {
       compress = Boolean.parseBoolean(atts.getValue("compress"));
       unique = Boolean.parseBoolean(atts.getValue("unique"));
       include = atts.getValue("include");
-      filter = atts.getValue("where");
+      // The XSD defaults "where" to "", so a blank value means no filter.
+      String where = atts.getValue("where");
+      filter = where == null || where.isBlank() ? null : where;
       columns.clear();
     } else if (localName.equals("column")) {
       columns.add(new KeyColumn(atts.getValue("name")));

@@ -7,6 +7,7 @@ import javax.xml.parsers.SAXParserFactory;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 import org.xml.sax.InputSource;
+import org.xml.sax.SAXParseException;
 import org.xml.sax.XMLReader;
 import org.xml.sax.helpers.DefaultHandler;
 
@@ -60,7 +61,14 @@ public class XMLSchemaParser {
 
       // Return configured SAX XMLReader
       XMLReader reader = parser.getXMLReader();
-      reader.setErrorHandler(new DefaultHandler());
+      // DefaultHandler ignores recoverable errors, which is how XSD validation failures arrive.
+      reader.setErrorHandler(
+          new DefaultHandler() {
+            @Override
+            public void error(SAXParseException e) throws SAXParseException {
+              throw e;
+            }
+          });
 
       return reader;
     } catch (Exception x) {

@@ -26,9 +26,9 @@ class GitSchemaReaderTest {
             <column name="Name" type="varchar" length="100" required="true"/>
           </columns>
           <keys>
-            <key type="primary">
-              <key-column name="ID"/>
-            </key>
+            <primary>
+              <column name="ID"/>
+            </primary>
           </keys>
         </table>
       </database>
@@ -47,9 +47,9 @@ class GitSchemaReaderTest {
             <column name="Email" type="varchar" length="255"/>
           </columns>
           <keys>
-            <key type="primary">
-              <key-column name="ID"/>
-            </key>
+            <primary>
+              <column name="ID"/>
+            </primary>
           </keys>
         </table>
       </database>

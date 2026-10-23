@@ -1,21 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<schema>
+<database xmlns="http://stano.com/database">
   <table name="users">
-    <column name="id" type="int" required="true"/>
-    <column name="name" type="varchar" length="100" required="true"/>
-    <column name="email" type="varchar" length="100" required="false"/>
-    <key type="primary">
-      <column name="id"/>
-    </key>
+    <columns>
+      <column name="id" type="int" required="true"/>
+      <column name="name" type="varchar" length="100" required="true"/>
+      <column name="email" type="varchar" length="100" required="false"/>
+    </columns>
+    <keys>
+      <primary><column name="id"/></primary>
+    </keys>
   </table>
   <table name="posts">
-    <column name="id" type="int" required="true"/>
-    <column name="user_id" type="int" required="true"/>
-    <column name="title" type="varchar" length="255" required="true"/>
-    <column name="content" type="text" required="false"/>
-    <key type="primary">
-      <column name="id"/>
-    </key>
-    <relation from-column="user_id" to-table="users" to-column="id" type="cascade"/>
+    <columns>
+      <column name="id" type="int" required="true"/>
+      <column name="user_id" type="int" required="true"/>
+      <column name="title" type="varchar" length="255" required="true"/>
+      <column name="content" type="text" required="false"/>
+    </columns>
+    <keys>
+      <primary><column name="id"/></primary>
+    </keys>
+    <relations>
+      <relation src="user_id" table="users" column="id" type="cascade"/>
+    </relations>
   </table>
-</schema>
+</database>
