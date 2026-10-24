@@ -14,12 +14,16 @@
 
 ---
 
-## Git Rules
+## Commit Policy
 
-**AI will not automatically run `git add`, `git commit`, or `git push`.** Instead:
-- AI can analyze changes and prompt you to commit with suggested messages
-- You invoke git operations explicitly (e.g., `! git commit ...` or via manual terminal commands)
-- This keeps you in control while allowing AI to help facilitate the workflow
+**DO NOT commit code changes without explicit user approval.**
+
+When you complete implementation work:
+1. Verify that tests pass
+2. Summarize what was implemented
+3. Wait for user confirmation before creating a commit
+
+This ensures the user has the final say on what gets committed to the repository.
 
 ---
 
