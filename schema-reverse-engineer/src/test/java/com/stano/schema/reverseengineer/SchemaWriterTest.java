@@ -2,6 +2,7 @@ package com.stano.schema.reverseengineer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.stano.schema.model.Column;
@@ -165,19 +166,22 @@ public class SchemaWriterTest {
   }
 
   @Test
-  @DisplayName("a table with no primary key has its unique keys and indexes skipped, not rejected")
-  void primaryKeyLessTableSkipsKeys() {
+  @DisplayName("a table with no primary key still has its unique keys written")
+  void primaryKeyLessTableWritesKeys() {
     Schema schema = new Schema(null);
     Table table = new Table(schema, "public", "t", null, null, false);
     table.getColumns().add(intColumn("a", null));
     table.getKeys().add(new Key(KeyType.UNIQUE, List.of(new KeyColumn("a"))));
-    table.getKeys().add(new Key(KeyType.INDEX, List.of(new KeyColumn("a"))));
     schema.addTable(table);
 
     String xml = write(schema);
 
-    assertFalse(xml.contains("<keys>"), xml);
-    assertEquals(1, reparse(xml).getTables().size());
+    assertTrue(xml.contains("<keys>"), xml);
+    assertFalse(xml.contains("<primary>"), xml);
+    Table reparsed = reparse(xml).getTable("t");
+    assertNull(reparsed.getPrimaryKey());
+    assertEquals(1, reparsed.getKeys().size());
+    assertEquals(KeyType.UNIQUE, reparsed.getKeys().get(0).getType());
   }
 
   @Test

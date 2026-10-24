@@ -704,6 +704,7 @@ public class SchemaDiffEngine {
         && col1.isRequired() == col2.isRequired()
         && java.util.Objects.equals(col1.getDefaultConstraint(), col2.getDefaultConstraint())
         && java.util.Objects.equals(col1.getCheckConstraint(), col2.getCheckConstraint())
+        && col1.getDatabaseChecks().equals(col2.getDatabaseChecks())
         && java.util.Objects.equals(col1.getEnumType(), col2.getEnumType())
         && col1.getElementType() == col2.getElementType()
         && java.util.Objects.equals(col1.getGenerated(), col2.getGenerated())

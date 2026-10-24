@@ -185,4 +185,52 @@ class ColumnTest {
         java.util.Arrays.asList("flag", "amt", "price"),
         ynCols.stream().map(Column::getName).collect(java.util.stream.Collectors.toList()));
   }
+
+  @Test
+  @DisplayName("a database-specific check wins over the generic one for that database only")
+  void databaseCheckOverridesGenericCheck() {
+    Column col =
+        new Column(
+            "amount",
+            ColumnType.INT,
+            0,
+            0,
+            false,
+            "check(amount > 0)",
+            java.util.Map.of(DatabaseType.POSTGRESQL, "check(amount > 1)"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertEquals("check(amount > 1)", col.getCheckConstraint(DatabaseType.POSTGRESQL));
+    assertEquals("check(amount > 0)", col.getCheckConstraint(DatabaseType.H2));
+    assertEquals("check(amount > 0)", col.getCheckConstraint());
+  }
+
+  @Test
+  @DisplayName("a column with only database-specific checks still needs check constraints")
+  void databaseOnlyCheckNeedsConstraint() {
+    Column col =
+        new Column(
+            "amount",
+            ColumnType.INT,
+            0,
+            0,
+            false,
+            null,
+            java.util.Map.of(DatabaseType.H2, "check(amount > 1)"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    assertNull(col.getCheckConstraint());
+    assertNull(col.getCheckConstraint(DatabaseType.POSTGRESQL));
+    assertTrue(col.needsCheckConstraints(BooleanMode.NATIVE));
+  }
 }

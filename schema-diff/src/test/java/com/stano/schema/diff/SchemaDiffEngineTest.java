@@ -768,6 +768,41 @@ class SchemaDiffEngineTest {
   }
 
   @Test
+  @DisplayName("detects a change to a database-specific column check")
+  void detectsDatabaseSpecificColumnCheckChange() {
+    Schema oldSchema = new Schema(TEST_URL);
+    Table oldTable = new Table(oldSchema, "s", "orders", null, null, false);
+    oldTable.getColumns().add(columnWithPostgresCheck("check(qty > 0)"));
+    oldSchema.addTable(oldTable);
+
+    Schema newSchema = new Schema(TEST_URL);
+    Table newTable = new Table(newSchema, "s", "orders", null, null, false);
+    newTable.getColumns().add(columnWithPostgresCheck("check(qty > 1)"));
+    newSchema.addTable(newTable);
+
+    ChangeSet changeSet = new SchemaDiffEngine().diff(oldSchema, newSchema);
+
+    assertFalse(changeSet.getChanges().isEmpty());
+  }
+
+  private static Column columnWithPostgresCheck(String check) {
+    return new Column(
+        "qty",
+        ColumnType.INT,
+        0,
+        0,
+        false,
+        null,
+        java.util.Map.of(DatabaseType.POSTGRESQL, check),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  @Test
   @DisplayName("detects check constraint body change")
   void detectsCheckConstraintBodyChange() {
     Schema oldSchema = new Schema(TEST_URL);

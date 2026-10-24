@@ -15,6 +15,7 @@ public class TriggerContentHandler extends AbstractContentHandler {
 
   private DatabaseType databaseType;
   private TriggerType triggerType;
+  private boolean skip;
 
   protected TriggerContentHandler(
       Schema schema, Table table, TableContentHandler tableContentHandler) {
@@ -28,7 +29,9 @@ public class TriggerContentHandler extends AbstractContentHandler {
   public void startElement(String namespaceURI, String localName, String qName, Attributes atts)
       throws SAXException {
     if ((localName.equals("update") || localName.equals("delete"))) {
-      databaseType = DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
+      skip = isOtherEngine(atts.getValue("databaseType"));
+      databaseType =
+          skip ? null : DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
       triggerType = TriggerType.valueOf(localName.toUpperCase());
 
       initContentStorage();
@@ -42,7 +45,7 @@ public class TriggerContentHandler extends AbstractContentHandler {
     } else if (localName.equals("update") || localName.equals("delete")) {
       String content = getContent();
 
-      if (StringUtils.isNotBlank(content)) {
+      if (!skip && StringUtils.isNotBlank(content)) {
         table.getTriggers().add(new Trigger(content, triggerType, databaseType));
       }
 

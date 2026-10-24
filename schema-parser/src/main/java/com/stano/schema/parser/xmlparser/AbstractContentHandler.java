@@ -12,6 +12,15 @@ public abstract class AbstractContentHandler implements ContentHandler {
 
   private StringBuilder content;
 
+  /**
+   * Returns whether a {@code databaseType} attribute names a database that is valid in the shared
+   * XSD but never generated for by this library (sqlite, which only the Rust tooling supports). SQL
+   * tagged for such a database is skipped.
+   */
+  protected static boolean isOtherEngine(String databaseType) {
+    return databaseType != null && databaseType.trim().equalsIgnoreCase("sqlite");
+  }
+
   protected AbstractContentHandler(SchemaContentHandler schemaContentHandler, Schema schema) {
     this.schemaContentHandler = schemaContentHandler;
     this.schema = schema;

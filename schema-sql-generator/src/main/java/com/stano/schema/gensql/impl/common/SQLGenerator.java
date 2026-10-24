@@ -71,6 +71,8 @@ public abstract class SQLGenerator {
   }
 
   private void validateSchema() {
+    schema.warnings().forEach(logger::warn);
+
     List<String> errors = schema.validate();
 
     if (!errors.isEmpty()) {

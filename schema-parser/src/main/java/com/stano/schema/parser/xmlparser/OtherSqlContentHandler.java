@@ -10,6 +10,7 @@ import org.xml.sax.SAXException;
 public class OtherSqlContentHandler extends AbstractContentHandler {
   private DatabaseType databaseType;
   private OtherSqlOrder order;
+  private boolean skip;
 
   public OtherSqlContentHandler(Schema schema) {
     super(null, schema);
@@ -19,7 +20,9 @@ public class OtherSqlContentHandler extends AbstractContentHandler {
   public void startElement(String namespaceURI, String localName, String qName, Attributes atts)
       throws SAXException {
     if (localName.equals("otherSql")) {
-      databaseType = DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
+      skip = isOtherEngine(atts.getValue("databaseType"));
+      databaseType =
+          skip ? null : DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
       order = OtherSqlOrder.valueOf(atts.getValue("order").toUpperCase());
 
       initContentStorage();
@@ -28,7 +31,7 @@ public class OtherSqlContentHandler extends AbstractContentHandler {
 
   @Override
   public void endElement(String namespaceURI, String localName, String qName) throws SAXException {
-    if (localName.equals("otherSql")) {
+    if (localName.equals("otherSql") && !skip) {
       schema.addOtherSql(new OtherSql(databaseType, order, getContent()));
     }
   }

@@ -9,6 +9,7 @@ import org.xml.sax.SAXException;
 public class ViewContentHandler extends AbstractContentHandler {
   private String name;
   private DatabaseType databaseType;
+  private boolean skip;
 
   public ViewContentHandler(SchemaContentHandler schemaContentHandler, Schema schema) {
     super(schemaContentHandler, schema);
@@ -19,8 +20,9 @@ public class ViewContentHandler extends AbstractContentHandler {
       throws SAXException {
     if (localName.equals("view")) {
       name = atts.getValue("name");
+      skip = isOtherEngine(atts.getValue("databaseType"));
       databaseType =
-          atts.getValue("databaseType") == null
+          atts.getValue("databaseType") == null || skip
               ? null
               : DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
 
@@ -30,7 +32,7 @@ public class ViewContentHandler extends AbstractContentHandler {
 
   @Override
   public void endElement(String namespaceURI, String localName, String qName) throws SAXException {
-    if (localName.equals("view")) {
+    if (localName.equals("view") && !skip) {
       schema.addView(new View(getCurrentSchemaName(), name, getContent(), databaseType));
     }
   }

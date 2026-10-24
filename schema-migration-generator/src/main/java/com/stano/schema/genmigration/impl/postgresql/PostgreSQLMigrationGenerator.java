@@ -338,7 +338,9 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
   }
 
   private static boolean checkAttributesChanged(Column oldCol, Column newCol) {
-    return !Objects.equals(oldCol.getCheckConstraint(), newCol.getCheckConstraint())
+    return !Objects.equals(
+            oldCol.getCheckConstraint(DatabaseType.POSTGRESQL),
+            newCol.getCheckConstraint(DatabaseType.POSTGRESQL))
         || !Objects.equals(oldCol.getMinValue(), newCol.getMinValue())
         || !Objects.equals(oldCol.getMaxValue(), newCol.getMaxValue())
         || !Objects.equals(oldCol.getEnumType(), newCol.getEnumType());

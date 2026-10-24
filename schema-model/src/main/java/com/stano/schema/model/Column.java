@@ -1,5 +1,8 @@
 package com.stano.schema.model;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -14,6 +17,7 @@ public class Column {
   private final int scale;
   private final boolean required;
   private final String checkConstraint;
+  private final Map<DatabaseType, String> databaseChecks;
   private final String defaultConstraint;
   private final String generated;
   private final String minValue;
@@ -37,6 +41,7 @@ public class Column {
     this.scale = 0;
     this.required = required;
     this.checkConstraint = null;
+    this.databaseChecks = Collections.emptyMap();
     this.defaultConstraint = null;
     this.generated = null;
     this.minValue = null;
@@ -62,6 +67,7 @@ public class Column {
     this.scale = 0;
     this.required = required;
     this.checkConstraint = checkConstraint;
+    this.databaseChecks = Collections.emptyMap();
     this.defaultConstraint = null;
     this.generated = null;
     this.minValue = null;
@@ -100,12 +106,66 @@ public class Column {
       String maxValue,
       String enumType,
       ColumnType elementType) {
+    this(
+        name,
+        type,
+        length,
+        scale,
+        required,
+        checkConstraint,
+        Collections.emptyMap(),
+        defaultConstraint,
+        generated,
+        minValue,
+        maxValue,
+        enumType,
+        elementType);
+  }
+
+  /**
+   * Creates a fully-specified column that also carries database-specific check constraints.
+   *
+   * @param name the column's SQL name
+   * @param type the column's data type
+   * @param length the column's length (for sized types such as {@code varchar} or {@code char})
+   * @param scale the column's decimal scale (for {@code decimal} columns)
+   * @param required whether the column is {@code NOT NULL}
+   * @param checkConstraint the generic check-constraint expression, used for any database without
+   *     an entry in {@code databaseChecks}; {@code null} for none
+   * @param databaseChecks check-constraint expressions that apply to one database only and take
+   *     precedence over {@code checkConstraint} for it; may be empty, never {@code null}
+   * @param defaultConstraint the column's default value expression, or {@code null} for none
+   * @param generated the generated-column expression, or {@code null} if not a generated column
+   * @param minValue the minimum allowed value, enforced via a generated check constraint
+   * @param maxValue the maximum allowed value, enforced via a generated check constraint
+   * @param enumType the name of the {@link EnumType} this column's values are restricted to, for
+   *     {@code enum} columns
+   * @param elementType the element type of the column, for {@code array} columns
+   */
+  public Column(
+      String name,
+      ColumnType type,
+      int length,
+      int scale,
+      boolean required,
+      String checkConstraint,
+      Map<DatabaseType, String> databaseChecks,
+      String defaultConstraint,
+      String generated,
+      String minValue,
+      String maxValue,
+      String enumType,
+      ColumnType elementType) {
     this.name = name;
     this.type = type;
     this.length = length;
     this.scale = scale;
     this.required = required;
     this.checkConstraint = checkConstraint;
+    this.databaseChecks =
+        databaseChecks.isEmpty()
+            ? Collections.emptyMap()
+            : Collections.unmodifiableMap(new EnumMap<>(databaseChecks));
     this.defaultConstraint = defaultConstraint;
     this.generated = generated;
     this.minValue = minValue;
@@ -139,9 +199,31 @@ public class Column {
     return required;
   }
 
-  /** Returns the raw SQL check-constraint expression applied to the column, if any. */
+  /**
+   * Returns the generic check-constraint expression: the one that applies to every database without
+   * a check of its own, or {@code null} if there is none. See {@link
+   * #getCheckConstraint(DatabaseType)} for the check that applies to a given database.
+   */
   public String getCheckConstraint() {
     return checkConstraint;
+  }
+
+  /**
+   * Returns the check-constraint expression that applies to the given database: the check declared
+   * for that database if there is one, otherwise the generic check.
+   *
+   * @param databaseType the database being generated for
+   * @return the check expression, or {@code null} if neither exists
+   */
+  public String getCheckConstraint(DatabaseType databaseType) {
+    String specific = databaseChecks.get(databaseType);
+
+    return specific != null ? specific : checkConstraint;
+  }
+
+  /** Returns the checks that apply to a single database, which override the generic check. */
+  public Map<DatabaseType, String> getDatabaseChecks() {
+    return databaseChecks;
   }
 
   /** Returns the column's default value expression, or {@code null} for none. */
@@ -184,6 +266,7 @@ public class Column {
    */
   public boolean needsCheckConstraints(BooleanMode booleanMode) {
     return checkConstraint != null
+        || !databaseChecks.isEmpty()
         || minValue != null
         || maxValue != null
         || enumType != null

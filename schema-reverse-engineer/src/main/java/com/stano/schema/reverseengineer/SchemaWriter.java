@@ -20,8 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.text.StringEscapeUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Serializes a {@link Schema} model to the vendor-neutral XML schema definition format understood
@@ -32,7 +30,6 @@ import org.slf4j.LoggerFactory;
  * they appear on the {@link Table} model.
  */
 public class SchemaWriter {
-  private static final Logger LOGGER = LoggerFactory.getLogger(SchemaWriter.class);
 
   private final PrintWriter out;
 
@@ -202,22 +199,13 @@ public class SchemaWriter {
     }
 
     if (!table.getKeys().isEmpty()) {
-      // The schema definition requires <primary> whenever <keys> is present, so the unique keys
-      // and indexes of a table without a primary key can't be written; skip them with a warning
-      // rather than failing the whole run.
-      if (table.getPrimaryKey() == null) {
-        Warnings.warn(
-            LOGGER,
-            "Table {} has no primary key, so its unique keys and indexes can't be written to the"
-                + " schema XML - skipping them",
-            table.getName());
-      } else {
-        out.printf("    <keys>\n");
+      out.printf("    <keys>\n");
+      if (table.getPrimaryKey() != null) {
         outputPrimaryKey(table.getPrimaryKey());
-        outputUniqueKeys(table.getKeys());
-        outputIndexKeys(table.getKeys());
-        out.printf("    </keys>\n");
       }
+      outputUniqueKeys(table.getKeys());
+      outputIndexKeys(table.getKeys());
+      out.printf("    </keys>\n");
     }
 
     if (!table.getRelations().isEmpty()) {

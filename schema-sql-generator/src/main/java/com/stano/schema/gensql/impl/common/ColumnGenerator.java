@@ -88,6 +88,7 @@ public abstract class ColumnGenerator extends BaseGenerator {
       List<String> primaryKeyColumns = table.getPrimaryKeyColumns();
 
       if (column.isRequired()
+          && primaryKeyColumns != null
           && primaryKeyColumns.size() == 1
           && primaryKeyColumns.contains(column.getName())
           && table.getColumnRelation(column) == null) {

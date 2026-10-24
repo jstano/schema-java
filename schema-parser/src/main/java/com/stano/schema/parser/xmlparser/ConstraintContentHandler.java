@@ -14,6 +14,7 @@ public class ConstraintContentHandler extends AbstractContentHandler {
 
   private String name;
   private DatabaseType databaseType;
+  private boolean skip;
 
   protected ConstraintContentHandler(
       Schema schema, Table table, TableContentHandler tableContentHandler) {
@@ -33,7 +34,8 @@ public class ConstraintContentHandler extends AbstractContentHandler {
 
       String databaseType = atts.getValue("databaseType");
 
-      if (StringUtils.isNotBlank(databaseType)) {
+      skip = isOtherEngine(databaseType);
+      if (!skip && StringUtils.isNotBlank(databaseType)) {
         this.databaseType = DatabaseType.fromString(databaseType.toUpperCase());
       } else {
         this.databaseType = null;
@@ -48,7 +50,7 @@ public class ConstraintContentHandler extends AbstractContentHandler {
     } else if (localName.equals("constraint")) {
       String content = getContent();
 
-      if (StringUtils.isNotBlank(content)) {
+      if (!skip && StringUtils.isNotBlank(content)) {
         table.getConstraints().add(new Constraint(name, content, databaseType));
       }
     }

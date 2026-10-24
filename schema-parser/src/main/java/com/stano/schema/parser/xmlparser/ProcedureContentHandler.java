@@ -11,6 +11,7 @@ import org.xml.sax.SAXException;
 public class ProcedureContentHandler extends AbstractContentHandler {
   private String name;
   private DatabaseType databaseType;
+  private boolean skip;
   private List<VendorSql> vendorSqlList = new ArrayList<>();
 
   public ProcedureContentHandler(SchemaContentHandler schemaContentHandler, Schema schema) {
@@ -26,7 +27,9 @@ public class ProcedureContentHandler extends AbstractContentHandler {
         vendorSqlList.clear();
       }
       case "sql" -> {
-        databaseType = DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
+        skip = isOtherEngine(atts.getValue("databaseType"));
+        databaseType =
+            skip ? null : DatabaseType.fromString(atts.getValue("databaseType").toUpperCase());
         initContentStorage();
       }
     }
@@ -45,7 +48,11 @@ public class ProcedureContentHandler extends AbstractContentHandler {
                         vendorSql.getDatabaseType(),
                         vendorSql.getSql()));
               });
-      case "sql" -> vendorSqlList.add(new VendorSql(databaseType, getContent()));
+      case "sql" -> {
+        if (!skip) {
+          vendorSqlList.add(new VendorSql(databaseType, getContent()));
+        }
+      }
     }
   }
 }

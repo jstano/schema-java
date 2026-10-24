@@ -252,11 +252,43 @@ public class Schema {
   }
 
   /**
+   * Reports constructs that are accepted but have no effect, so are most likely mistakes: an {@code
+   * enumType} on a column that is not an enum, and an {@code elementType} on a column that is not
+   * an array. Unlike {@link #validate()}, these never prevent generation.
+   *
+   * @return a list of human-readable warning messages; empty if there is nothing to warn about
+   */
+  public List<String> warnings() {
+    List<String> warnings = new ArrayList<>();
+
+    for (Table table : tables) {
+      for (Column column : table.getColumns()) {
+        if (column.getEnumType() != null && column.getType() != ColumnType.ENUM) {
+          warnings.add(
+              String.format(
+                  "WARNING: %s.%s is a %s column, so its enumType '%s' is ignored",
+                  table.getName(), column.getName(), column.getType(), column.getEnumType()));
+        }
+
+        if (column.getElementType() != null && column.getType() != ColumnType.ARRAY) {
+          warnings.add(
+              String.format(
+                  "WARNING: %s.%s is a %s column, so its elementType '%s' is ignored",
+                  table.getName(), column.getName(), column.getType(), column.getElementType()));
+        }
+      }
+    }
+
+    return warnings;
+  }
+
+  /**
    * Validates cross-table integrity rules that cannot be checked while a single table is being
    * built: duplicate table names, tables with more than one identity column, that no {@link
    * RelationType#SETNULL} relation targets a required (non-nullable) column, enum columns with no
-   * {@code enumType}, array columns with no {@code elementType}, boolean columns with an
-   * unrecognized {@code default} value, and char/varchar columns with no positive length.
+   * {@code enumType} or one naming an undeclared enum, decimal columns with no length or a scale
+   * above it, array columns with no {@code elementType}, boolean columns with an unrecognized
+   * {@code default} value, and char/varchar columns with no positive length.
    *
    * @return a list of human-readable error messages; empty if the schema is valid
    */
@@ -388,6 +420,30 @@ public class Schema {
               String.format(
                   "ERROR: %s.%s is an enum column but has no enumType",
                   table.getName(), column.getName()));
+        }
+
+        if (column.getType() == ColumnType.ENUM
+            && column.getEnumType() != null
+            && !enumTypes.containsKey(column.getEnumType())) {
+          errors.add(
+              String.format(
+                  "ERROR: %s.%s is an enum column with enumType '%s', which is not a declared enum",
+                  table.getName(), column.getName(), column.getEnumType()));
+        }
+
+        if (column.getType() == ColumnType.DECIMAL) {
+          if (column.getLength() <= 0) {
+            errors.add(
+                String.format(
+                    "ERROR: %s.%s is a decimal column with no length (or length <= 0); the length"
+                        + " attribute is the precision and must be greater than zero",
+                    table.getName(), column.getName()));
+          } else if (column.getScale() > column.getLength()) {
+            errors.add(
+                String.format(
+                    "ERROR: %s.%s is a decimal column with scale %d greater than its length %d",
+                    table.getName(), column.getName(), column.getScale(), column.getLength()));
+          }
         }
 
         if (column.getType() == ColumnType.ARRAY && column.getElementType() == null) {

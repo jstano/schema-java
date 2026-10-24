@@ -13,6 +13,7 @@ public class InitialDataContentHandler extends AbstractContentHandler {
   private final TableContentHandler tableContentHandler;
 
   private DatabaseType databaseType;
+  private boolean skip;
 
   protected InitialDataContentHandler(
       Schema schema, Table table, TableContentHandler tableContentHandler) {
@@ -30,7 +31,8 @@ public class InitialDataContentHandler extends AbstractContentHandler {
 
       String databaseType = atts.getValue("databaseType");
 
-      if (StringUtils.isNotBlank(databaseType)) {
+      skip = isOtherEngine(databaseType);
+      if (!skip && StringUtils.isNotBlank(databaseType)) {
         this.databaseType = DatabaseType.fromString(databaseType.toUpperCase());
       } else {
         this.databaseType = null;
@@ -45,7 +47,7 @@ public class InitialDataContentHandler extends AbstractContentHandler {
     } else if (localName.equals("sql")) {
       String content = getContent();
 
-      if (StringUtils.isNotBlank(content)) {
+      if (!skip && StringUtils.isNotBlank(content)) {
         table.getInitialData().add(new InitialData(content, databaseType));
       }
     }

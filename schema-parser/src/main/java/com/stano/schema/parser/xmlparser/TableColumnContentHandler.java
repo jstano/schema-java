@@ -2,8 +2,11 @@ package com.stano.schema.parser.xmlparser;
 
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnType;
+import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
+import java.util.EnumMap;
+import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
@@ -19,6 +22,9 @@ public class TableColumnContentHandler extends AbstractContentHandler {
   private boolean required;
   private String defaultConstraint;
   private String checkConstraint;
+  private final Map<DatabaseType, String> databaseChecks = new EnumMap<>(DatabaseType.class);
+  private DatabaseType checkDatabaseType;
+  private boolean checkApplies;
   private String generated;
   private String enumType;
   private ColumnType elementType;
@@ -52,7 +58,16 @@ public class TableColumnContentHandler extends AbstractContentHandler {
       minValue = atts.getValue("minValue");
       maxValue = atts.getValue("maxValue");
       checkConstraint = null;
+      databaseChecks.clear();
     } else if (localName.equals("check")) {
+      String checkType = atts.getValue("databaseType");
+      checkDatabaseType = null;
+      checkApplies = !isOtherEngine(checkType);
+
+      if (checkApplies && StringUtils.isNotBlank(checkType)) {
+        checkDatabaseType = DatabaseType.fromString(checkType);
+      }
+
       initContentStorage();
     }
   }
@@ -72,6 +87,7 @@ public class TableColumnContentHandler extends AbstractContentHandler {
                       scale == null ? 0 : Integer.parseInt(scale),
                       required,
                       checkConstraint,
+                      databaseChecks,
                       defaultConstraint,
                       generated,
                       minValue,
@@ -81,8 +97,28 @@ public class TableColumnContentHandler extends AbstractContentHandler {
       case "check" -> {
         String content = getContent();
 
-        if (StringUtils.isNotBlank(content)) {
-          checkConstraint = "check(" + content + ")";
+        if (checkApplies && StringUtils.isNotBlank(content)) {
+          boolean duplicate =
+              checkDatabaseType == null
+                  ? checkConstraint != null
+                  : databaseChecks.containsKey(checkDatabaseType);
+
+          if (duplicate) {
+            throw new SAXException(
+                "Column '"
+                    + name
+                    + "' declares more than one "
+                    + (checkDatabaseType == null
+                        ? "generic <check>"
+                        : "<check> for databaseType " + checkDatabaseType)
+                    + "; declare at most one per database and one generic check");
+          }
+
+          if (checkDatabaseType == null) {
+            checkConstraint = "check(" + content + ")";
+          } else {
+            databaseChecks.put(checkDatabaseType, "check(" + content + ")");
+          }
         }
       }
     }

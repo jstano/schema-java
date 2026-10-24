@@ -77,7 +77,11 @@ public enum DatabaseType {
       return POSTGRESQL;
     }
 
-    return valueOf(databaseType.toUpperCase());
+    try {
+      return valueOf(databaseType.trim().toUpperCase());
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Unsupported database type: " + databaseType, e);
+    }
   }
 
   DatabaseType(String statementSeparator, int maxKeyNameLength, boolean supportsTriggers) {

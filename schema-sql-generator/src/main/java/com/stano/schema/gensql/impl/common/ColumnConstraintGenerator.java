@@ -47,8 +47,9 @@ public class ColumnConstraintGenerator extends BaseGenerator {
       }
     }
 
-    if (column.getCheckConstraint() != null) {
-      clauses.add(stripCheckWrapper(column.getCheckConstraint()));
+    String userCheck = column.getCheckConstraint(databaseType);
+    if (userCheck != null) {
+      clauses.add(stripCheckWrapper(userCheck));
     }
 
     if (column.getType() == ColumnType.ENUM) {

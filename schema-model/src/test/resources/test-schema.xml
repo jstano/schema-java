@@ -26,7 +26,7 @@
       <column name="VarcharValue" type="varchar" length="100"/>
       <column name="FixedLengthEnumValue" type="enum" enumType="TestFixedLengthEnum"/>
       <column name="VariableLengthEnumValue" type="enum" enumType="TestVariableLengthEnum"/>
-      <column name="BlobValue" type="blob"/>
+      <column name="BlobValue" type="binary"/>
       <column name="UUIDValue" type="uuid"/>
       <column name="UUIDValueRequired" type="uuid" required="true"/>
       <column name="TextArray" type="array" elementType="text"/>
@@ -45,13 +45,13 @@
         <column name="DateValue"/>
       </index>
       <index>
-        <column name="CharValue" expression="lower(CharValue)"/>
+        <column name="CharValue"/>
       </index>
     </keys>
     <constraints>
       <constraint name="test1">
         constraint classificationrulecriteriaconfig_deferred_phasing_check
-        exclude using gist (state with =, daterange((startdate - '1 day'::interval)::date, enddate) with &&)
+        exclude using gist (state with =, daterange((startdate - '1 day'::interval)::date, enddate) with &amp;&amp;)
         deferrable initially deferred
       </constraint>
     </constraints>
