@@ -10,7 +10,7 @@
 - ER diagram generation (Mermaid and PlantUML formats)
 - JDBC migration utilities (existence checks, safe table drops, etc.)
 
-**Group ID:** `com.stano` | **Version:** `0.40.0-SNAPSHOT` | **Language:** Java 21
+**Group ID:** `com.stano` | **Version:** `0.63.0` | **Language:** Java 21
 
 ---
 
