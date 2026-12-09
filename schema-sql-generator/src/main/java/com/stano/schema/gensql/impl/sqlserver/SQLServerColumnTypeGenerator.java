@@ -27,6 +27,6 @@ class SQLServerColumnTypeGenerator extends ColumnTypeGenerator {
 
   @Override
   protected String getUUIDDefaultValueSql(Schema schema) {
-    return "newid()";
+    return "newsequentialid()";
   }
 }

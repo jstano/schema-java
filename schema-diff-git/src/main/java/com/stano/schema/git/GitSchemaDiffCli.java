@@ -47,6 +47,9 @@ import org.apache.commons.cli.ParseException;
  *   <li>{@code --auto-generate-name} — auto-names the output as {@code V{timestamp}
  *       [__{description}].sql} alongside the schema file, instead of using {@code --output}.
  *       Requires the positional schema-file argument (not usable with {@code --old}/{@code --new}).
+ *   <li>{@code --index-foreign-keys} — treat an index on each foreign key's referencing columns
+ *       (unless a key or index already leads with them) as part of both schemas, matching {@code
+ *       GenSQL --index-foreign-keys}.
  *   <li>{@code --description <text>} — optional description used by {@code --auto-generate-name}
  *       (e.g. {@code "add users table"}).
  *   <li>{@code -h, --help} — print usage information and exit.
@@ -101,6 +104,14 @@ public class GitSchemaDiffCli {
                   .hasArg()
                   .argName("text")
                   .desc("description used by --auto-generate-name, e.g. 'add users table'")
+                  .build())
+          .addOption(
+              Option.builder()
+                  .longOpt("index-foreign-keys")
+                  .desc(
+                      "treat an index on each foreign key's referencing columns (unless a key or"
+                          + " index already leads with them) as part of both schemas, matching"
+                          + " 'GenSQL --index-foreign-keys'")
                   .build())
           .addOption(Option.builder("h").longOpt("help").desc("print this help").build());
 
@@ -197,6 +208,12 @@ public class GitSchemaDiffCli {
         var versions = new GitSchemaReader().readSchemas(Path.of(schemaFileArg));
         oldSchema = versions.getCommittedSchema();
         newSchema = versions.getCurrentSchema();
+      }
+
+      // Both sides, or the diff would add (or drop) every foreign key index.
+      if (cmd.hasOption("index-foreign-keys")) {
+        oldSchema.addForeignKeyIndexes();
+        newSchema.addForeignKeyIndexes();
       }
 
       var changeSet = new SchemaDiffEngine().diff(oldSchema, newSchema);

@@ -23,6 +23,8 @@ public class DefaultSchemaContext implements SchemaContext {
 
   protected MigrationServices migrationServices = new MigrationServices();
 
+  private boolean indexForeignKeys;
+
   /**
    * Creates a context for the given schema with no migration script locator configured.
    *
@@ -93,6 +95,26 @@ public class DefaultSchemaContext implements SchemaContext {
   @Override
   public ForeignKeyMode getForeignKeyMode() {
     return ForeignKeyMode.RELATIONS;
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * @return {@code false} unless enabled with {@link #setIndexForeignKeys(boolean)}
+   */
+  @Override
+  public boolean isIndexForeignKeys() {
+    return indexForeignKeys;
+  }
+
+  /**
+   * Sets whether installing the schema should also index the referencing columns of each foreign
+   * key that no existing key or index already covers.
+   *
+   * @param indexForeignKeys {@code true} to index foreign keys
+   */
+  public void setIndexForeignKeys(boolean indexForeignKeys) {
+    this.indexForeignKeys = indexForeignKeys;
   }
 
   /**

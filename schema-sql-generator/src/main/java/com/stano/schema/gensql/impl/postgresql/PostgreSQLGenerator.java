@@ -46,7 +46,7 @@ public class PostgreSQLGenerator extends SQLGenerator {
   protected void outputHeader() {
 
     createSchemas();
-    createUUIDGeneratorFunction();
+    createUUIDFunctions();
     if (getSqlGeneratorOptions().isEmitPostgresExtensions()) {
       createExtensions();
     }
@@ -141,40 +141,45 @@ public class PostgreSQLGenerator extends SQLGenerator {
     otherSqlGenerator.outputOtherSqlBottom();
   }
 
-  private void createUUIDGeneratorFunction() {
+  /**
+   * Uuid columns default to {@code uuidv7()} on every version. Before PostgreSQL 18 a polyfill
+   * built on core {@code gen_random_uuid()} is emitted (no pgcrypto needed); from 18 on the
+   * built-in is used. {@code generate_uuid()} is always emitted as a backwards-compatible alias.
+   */
+  private void createUUIDFunctions() {
 
-    if (getSqlGeneratorOptions().getTargetPostgresVersion() >= 18) {
-      return;
+    if (getSqlGeneratorOptions().getTargetPostgresVersion() < 18) {
+      sqlWriter.println(
+          "create or replace function uuidv7() returns uuid language sql volatile parallel safe"
+              + " as $$");
+      sqlWriter.println(
+          "   -- The low 6 bytes (48 bits) of the UNIX timestamp in milliseconds replace the first"
+              + " 6 bytes of a random");
+      sqlWriter.println(
+          "   -- v4 uuid (which already carries the RFC 4122 variant); byte 6 gets the version"
+              + " nibble 0111 (UUID v7)");
+      sqlWriter.println("   select encode(");
+      sqlWriter.println("      set_byte(");
+      sqlWriter.println("         overlay(");
+      sqlWriter.println("            uuid_send(gen_random_uuid())");
+      sqlWriter.println(
+          "            placing substring(int8send(floor(extract(epoch from clock_timestamp()) *"
+              + " 1000)::bigint) from 3)");
+      sqlWriter.println("            from 1 for 6");
+      sqlWriter.println("         ),");
+      sqlWriter.println("         6,");
+      sqlWriter.println("         (get_byte(uuid_send(gen_random_uuid()), 6) & 15) | 112");
+      sqlWriter.println("      ),");
+      sqlWriter.println("      'hex'");
+      sqlWriter.println("   )::uuid;");
+      sqlWriter.println("$$" + statementSeparator);
+      sqlWriter.println();
     }
 
     sqlWriter.println(
-        "create or replace function generate_uuid() returns uuid language plpgsql volatile"
-            + " parallel unsafe as $$");
-    sqlWriter.println("declare");
-    sqlWriter.println("   -- The current UNIX timestamp in milliseconds");
-    sqlWriter.println(
-        "   unix_time_ms CONSTANT bigint NOT NULL DEFAULT (extract(epoch FROM clock_timestamp())"
-            + " * 1000)::bigint;");
-    sqlWriter.println();
-    sqlWriter.println(
-        "   -- The buffer used to create the UUID: the low 6 bytes (48 bits) of the timestamp,"
-            + " followed by 10 random bytes");
-    sqlWriter.println(
-        "   buffer bytea not null default substring(int8send(unix_time_ms) from 3) ||"
-            + " gen_random_bytes(10);");
-    sqlWriter.println("begin");
-    sqlWriter.println(
-        "   -- Set the version nibble of byte 6 to 0111 (UUID v7), keeping the last 4 bits"
-            + " unchanged");
-    sqlWriter.println("   buffer = set_byte(buffer, 6, (get_byte(buffer, 6) & 15) | 112);");
-    sqlWriter.println();
-    sqlWriter.println(
-        "   -- Set the top 2 bits of byte 8 to 10 (the UUID variant specified in RFC 4122),"
-            + " keeping the last 6 bits unchanged");
-    sqlWriter.println("   buffer = set_byte(buffer, 8, (get_byte(buffer, 8) & 63) | 128);");
-    sqlWriter.println();
-    sqlWriter.println("   return encode(buffer, 'hex')::uuid;");
-    sqlWriter.println("end");
+        "create or replace function generate_uuid() returns uuid language sql volatile"
+            + " parallel safe as $$");
+    sqlWriter.println("   select uuidv7();");
     sqlWriter.println("$$" + statementSeparator);
     sqlWriter.println();
   }
@@ -183,15 +188,11 @@ public class PostgreSQLGenerator extends SQLGenerator {
 
     String checkUser = getSqlGeneratorOptions().getExtensionCheckUser();
     String checkUserExpr = checkUser == null ? "CURRENT_USER" : "'" + checkUser + "'";
-    boolean needsPgcrypto = getSqlGeneratorOptions().getTargetPostgresVersion() < 18;
 
     sqlWriter.println("do $$");
     sqlWriter.println("begin");
     sqlWriter.println(
         "   if (select usesuper from pg_user where usename = " + checkUserExpr + ") then");
-    if (needsPgcrypto) {
-      sqlWriter.println("      create extension if not exists \"pgcrypto\";");
-    }
     sqlWriter.println("      create extension if not exists \"citext\";");
     sqlWriter.println("      create extension if not exists \"btree_gist\";");
     sqlWriter.println("   else");

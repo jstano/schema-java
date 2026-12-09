@@ -284,7 +284,8 @@ java -cp ... com.stano.schema.gensql.GenSQL postgres,sqlserver schema.xml \
 - `--boolean-mode` — `native`, `yes_no`, `yn` (default: from XML or `native`)
 - `--output-indexes-only` — generate only index DDL
 - `--output-triggers-only` — generate only trigger DDL
-- `--postgresql-version` — target PostgreSQL major version (e.g. `17`, `18`)
+- `--postgresql-version` — target PostgreSQL major version (e.g. `17`, `18`); below 18 a `uuidv7()` polyfill is emitted
+- `--index-foreign-keys` — also index each foreign key's referencing columns, unless a key or index already leads with them (off by default; `GitSchemaDiffCli` accepts the same flag so migration diffs stay consistent)
 
 Produces files like `schema-postgres.sql`, `schema-sqlserver.sql`, `schema-h2.sql` alongside the input file.
 

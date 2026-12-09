@@ -61,6 +61,16 @@ public interface SchemaContext {
   ForeignKeyMode getForeignKeyMode();
 
   /**
+   * Returns whether installing the schema should also create an index on the referencing columns of
+   * each foreign key that no existing key or index already covers. Off by default.
+   *
+   * @return {@code true} to index foreign keys
+   */
+  default boolean isIndexForeignKeys() {
+    return false;
+  }
+
+  /**
    * Determines whether the schema has already been installed on the database reachable through the
    * given connection.
    *

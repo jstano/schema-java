@@ -33,7 +33,7 @@ class PostgreSQLUUIDVersionTest {
   }
 
   @Test
-  @DisplayName("should generate generate_uuid() function for PG 17")
+  @DisplayName("should generate uuidv7() polyfill and generate_uuid() alias for PG 17")
   void shouldGenerateGenerateUUIDFunctionForPG17() throws Exception {
 
     StringWriter sw = new StringWriter();
@@ -54,14 +54,17 @@ class PostgreSQLUUIDVersionTest {
     generator.generate();
     String output = sw.toString();
 
-    assertTrue(output.contains("generate_uuid()"), "PG 17 should have generate_uuid() function");
+    assertTrue(
+        output.contains("create or replace function uuidv7()"),
+        "PG 17 should have the uuidv7() polyfill");
     assertTrue(
         output.contains("create or replace function generate_uuid()"),
-        "Should have explicit function definition");
+        "Should have explicit generate_uuid() alias definition");
+    assertFalse(output.contains("pgcrypto"), "pgcrypto is no longer needed");
   }
 
   @Test
-  @DisplayName("should not generate generate_uuid() function for PG 18")
+  @DisplayName("should only emit the generate_uuid() alias for PG 18")
   void shouldNotGenerateGenerateUUIDFunctionForPG18() throws Exception {
 
     StringWriter sw = new StringWriter();
@@ -83,8 +86,10 @@ class PostgreSQLUUIDVersionTest {
     String output = sw.toString();
 
     assertFalse(
+        output.contains("create or replace function uuidv7()"), "PG 18 uses the built-in uuidv7()");
+    assertTrue(
         output.contains("create or replace function generate_uuid()"),
-        "PG 18 should not have generate_uuid() function definition");
+        "PG 18 should still have the generate_uuid() alias");
   }
 
   @Test
@@ -137,17 +142,16 @@ class PostgreSQLUUIDVersionTest {
   }
 
   @Test
-  @DisplayName("should use generate_uuid() for PG 17 UUID defaults")
+  @DisplayName("should use uuidv7() for PG 17 UUID defaults")
   void shouldUseGenerateUUIDForPG17UUIDDefaults() throws Exception {
     PostgreSQLColumnTypeGenerator gen = new PostgreSQLColumnTypeGenerator(createMockGenerator(17));
 
     String defaultValue = gen.getUUIDDefaultValueSql(null);
-    assertEquals(
-        "generate_uuid()", defaultValue, "PG 17 should use generate_uuid() for UUID defaults");
+    assertEquals("uuidv7()", defaultValue, "PG 17 should use uuidv7() for UUID defaults");
   }
 
   @Test
-  @DisplayName("default version (0) should use generate_uuid() as pre-18")
+  @DisplayName("default version (0) should emit the uuidv7() polyfill as pre-18")
   void shouldDefaultToPrePG18Behavior() throws Exception {
 
     StringWriter sw = new StringWriter();
@@ -169,22 +173,20 @@ class PostgreSQLUUIDVersionTest {
     String output = sw.toString();
 
     assertTrue(
-        output.contains("create or replace function generate_uuid()"),
-        "Default (version 0) should use generate_uuid() function");
+        output.contains("create or replace function uuidv7()"),
+        "Default (version 0) should emit the uuidv7() polyfill");
     assertTrue(
-        output.contains("generate_uuid()"),
-        "Default (version 0) should use generate_uuid() for defaults");
+        output.contains("create or replace function generate_uuid()"),
+        "Default (version 0) should emit the generate_uuid() alias");
   }
 
   @Test
-  @DisplayName("default version (0) generates generate_uuid() in column defaults")
+  @DisplayName("default version (0) generates uuidv7() in column defaults")
   void shouldUseGenerateUUIDForDefaultVersion() throws Exception {
     PostgreSQLColumnTypeGenerator gen = new PostgreSQLColumnTypeGenerator(createMockGenerator(0));
 
     String defaultValue = gen.getUUIDDefaultValueSql(null);
     assertEquals(
-        "generate_uuid()",
-        defaultValue,
-        "Default version (0) should use generate_uuid() for UUID defaults");
+        "uuidv7()", defaultValue, "Default version (0) should use uuidv7() for UUID defaults");
   }
 }

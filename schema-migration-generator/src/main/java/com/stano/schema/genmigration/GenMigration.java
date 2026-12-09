@@ -31,6 +31,35 @@ public class GenMigration {
    */
   public void generateMigrationSQL(
       Schema oldSchema, Schema newSchema, DatabaseType databaseType, PrintWriter writer) {
+    generateMigrationSQL(oldSchema, newSchema, databaseType, writer, false);
+  }
+
+  /**
+   * Diffs two schema versions and writes the migration SQL needed to evolve {@code oldSchema} into
+   * {@code newSchema}, optionally treating the foreign key indexes of {@code GenSQL
+   * --index-foreign-keys} as part of both schemas.
+   *
+   * <p>When {@code indexForeignKeys} is set, {@link Schema#addForeignKeyIndexes()} is applied to
+   * <em>both</em> schemas (mutating them) before diffing, so the diff treats those indexes as
+   * ordinary ones; applying it to only one side would add or drop every one of them.
+   *
+   * @param oldSchema the starting schema version
+   * @param newSchema the target schema version
+   * @param databaseType the target database dialect
+   * @param writer the destination for the generated SQL statements
+   * @param indexForeignKeys whether to index foreign keys in both schemas before diffing
+   */
+  public void generateMigrationSQL(
+      Schema oldSchema,
+      Schema newSchema,
+      DatabaseType databaseType,
+      PrintWriter writer,
+      boolean indexForeignKeys) {
+    if (indexForeignKeys) {
+      oldSchema.addForeignKeyIndexes();
+      newSchema.addForeignKeyIndexes();
+    }
+
     SchemaDiffEngine engine = new SchemaDiffEngine();
     ChangeSet changeSet = engine.diff(oldSchema, newSchema);
     generateMigrationSQL(databaseType, changeSet, writer);

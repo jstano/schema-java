@@ -302,7 +302,12 @@ public abstract class SchemaInstaller {
         foreignKeyMode,
         booleanMode,
         OutputMode.ALL,
-        databaseType.getStatementSeparator());
+        databaseType.getStatementSeparator(),
+        0,
+        true,
+        null,
+        0,
+        schemaContext.isIndexForeignKeys());
   }
 
   private void generateSqlToTempSqlFile(InputStream inputStream, File tempSqlFile)

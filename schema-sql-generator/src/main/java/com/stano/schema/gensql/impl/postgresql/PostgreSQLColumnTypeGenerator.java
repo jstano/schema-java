@@ -18,9 +18,6 @@ public class PostgreSQLColumnTypeGenerator extends ColumnTypeGenerator {
 
   @Override
   protected String getUUIDDefaultValueSql(Schema schema) {
-    if (sqlGenerator.getSqlGeneratorOptions().getTargetPostgresVersion() >= 18) {
-      return "uuidv7()";
-    }
-    return "generate_uuid()";
+    return "uuidv7()";
   }
 }

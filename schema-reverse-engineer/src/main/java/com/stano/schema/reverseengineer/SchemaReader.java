@@ -400,8 +400,11 @@ public class SchemaReader {
     }
   }
 
-  /** The uuid generator the PostgreSQL SQL generator emits itself; exporting it would duplicate. */
-  private static final String GENERATED_UUID_FUNCTION = "generate_uuid";
+  /**
+   * The uuid functions the PostgreSQL SQL generator emits itself; exporting them would duplicate.
+   */
+  private static final java.util.Set<String> GENERATED_UUID_FUNCTIONS =
+      java.util.Set.of("generate_uuid", "uuidv7");
 
   /**
    * Reads plain functions and procedures of {@code dbSchema} as {@code create or replace ...}
@@ -427,7 +430,7 @@ public class SchemaReader {
 
           if (rs.getString("kind").equals("p")) {
             schema.addProcedure(new Procedure(dbSchema, name, DatabaseType.POSTGRESQL, sql));
-          } else if (name.equals(GENERATED_UUID_FUNCTION)) {
+          } else if (GENERATED_UUID_FUNCTIONS.contains(name)) {
             LOGGER.info(
                 "Function {} is created by the PostgreSQL generator itself - not exporting it",
                 name);

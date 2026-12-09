@@ -182,6 +182,19 @@ public class Schema {
   }
 
   /**
+   * Adds the indexes {@link Table#getForeignKeyIndexes()} calls for to every table, so the create
+   * path and a schema diff both see them as ordinary indexes. Run it on <em>both</em> schemas
+   * before diffing, or the migration would drop (or add) every one of them. Idempotent.
+   */
+  public void addForeignKeyIndexes() {
+    for (Table table : tables) {
+      for (Key index : table.getForeignKeyIndexes()) {
+        table.addIndex(index);
+      }
+    }
+  }
+
+  /**
    * Adds a table to the schema, indexing it by name for later lookup.
    *
    * @param table the table to add

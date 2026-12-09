@@ -3,6 +3,7 @@ package com.stano.schema.model;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.apache.commons.collections4.map.CaseInsensitiveMap;
 
 /**
@@ -280,6 +281,62 @@ public class Table {
     }
 
     return null;
+  }
+
+  /**
+   * Computes the indexes needed on the referencing side of this table's foreign keys, which no
+   * supported database creates on its own: one per distinct set of referencing columns, skipping
+   * any already covered as the leading columns of the primary key, a unique key or an unfiltered
+   * index (or by an earlier entry in the result). Relations that create no constraint ({@link
+   * RelationType#DONOTHING}) need none. Empty once these have been added with {@link
+   * #addIndex(Key)}, so applying it twice is harmless.
+   *
+   * @return the indexes to add, in relation order; never {@code null}
+   */
+  public List<Key> getForeignKeyIndexes() {
+    List<Key> result = new ArrayList<>();
+
+    for (Relation relation : relations) {
+      if (!relation.createsForeignKeyConstraint()) {
+        continue;
+      }
+
+      List<String> columnNames =
+          relation.getColumnPairs().stream().map(ColumnPair::getFromColumnName).toList();
+      boolean alreadyCovered =
+          Stream.of(keys, indexes, result)
+              .flatMap(List::stream)
+              .anyMatch(key -> coversLeadingColumns(key, columnNames));
+
+      if (!alreadyCovered) {
+        result.add(new Key(KeyType.INDEX, columnNames.stream().map(KeyColumn::new).toList()));
+      }
+    }
+
+    return result;
+  }
+
+  private static boolean coversLeadingColumns(Key key, List<String> columnNames) {
+    if (key.getFilter() != null || key.getColumns().size() < columnNames.size()) {
+      return false;
+    }
+
+    for (int i = 0; i < columnNames.size(); i++) {
+      if (!key.getColumns().get(i).getName().equalsIgnoreCase(columnNames.get(i))) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Adds an index to this table.
+   *
+   * @param index the index to add
+   */
+  public void addIndex(Key index) {
+    indexes.add(index);
   }
 
   /** Returns the name of the column used to track export/change dates, or {@code null}. */
