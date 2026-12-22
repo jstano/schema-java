@@ -62,12 +62,55 @@ public class GenMigration {
 
     SchemaDiffEngine engine = new SchemaDiffEngine();
     ChangeSet changeSet = engine.diff(oldSchema, newSchema);
-    generateMigrationSQL(databaseType, changeSet, writer);
+    generateMigrationSQL(databaseType, changeSet, newSchema, writer);
+  }
+
+  /**
+   * Generates migration SQL for an existing {@link ChangeSet}, using the target schema for the
+   * context a change alone doesn't carry: enum column sizing, check constraints (including {@code
+   * minValue}/{@code maxValue} bounds and enum value lists), trigger regeneration, and views.
+   *
+   * @param databaseType the target database dialect
+   * @param changeSet the set of schema changes to generate SQL for
+   * @param newSchema the schema the changes evolve to
+   * @param writer the destination for the generated SQL statements
+   */
+  public void generateMigrationSQL(
+      DatabaseType databaseType, ChangeSet changeSet, Schema newSchema, PrintWriter writer) {
+    MigrationGeneratorOptions options =
+        new MigrationGeneratorOptions(changeSet, writer, databaseType, newSchema);
+    migrationGeneratorFactory.createGenerator(options).generate();
+  }
+
+  /**
+   * Same as {@link #generateMigrationSQL(DatabaseType, ChangeSet, Schema, PrintWriter)}, with an
+   * explicit statement separator.
+   *
+   * @param databaseType the target database dialect
+   * @param changeSet the set of schema changes to generate SQL for
+   * @param newSchema the schema the changes evolve to
+   * @param writer the destination for the generated SQL statements
+   * @param statementSeparator the separator appended after each generated SQL statement
+   */
+  public void generateMigrationSQL(
+      DatabaseType databaseType,
+      ChangeSet changeSet,
+      Schema newSchema,
+      PrintWriter writer,
+      String statementSeparator) {
+    MigrationGeneratorOptions options =
+        new MigrationGeneratorOptions(
+            changeSet, writer, databaseType, statementSeparator, newSchema);
+    migrationGeneratorFactory.createGenerator(options).generate();
   }
 
   /**
    * Generates migration SQL for an existing {@link ChangeSet}, using an explicit statement
    * separator.
+   *
+   * <p>No {@link Schema} is supplied, so enum columns are typed {@code varchar(255)} and column
+   * check constraints are omitted. Prefer {@link #generateMigrationSQL(DatabaseType, ChangeSet,
+   * Schema, PrintWriter, String)}.
    *
    * @param databaseType the target database dialect
    * @param changeSet the set of schema changes to generate SQL for
@@ -88,6 +131,10 @@ public class GenMigration {
   /**
    * Generates migration SQL for an existing {@link ChangeSet}, using the target database's default
    * statement separator.
+   *
+   * <p>No {@link Schema} is supplied, so enum columns are typed {@code varchar(255)} and column
+   * check constraints are omitted. Prefer {@link #generateMigrationSQL(DatabaseType, ChangeSet,
+   * Schema, PrintWriter)}.
    *
    * @param databaseType the target database dialect
    * @param changeSet the set of schema changes to generate SQL for

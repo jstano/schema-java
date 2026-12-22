@@ -224,12 +224,12 @@ public class GitSchemaDiffCli {
                 schemaFileArg,
                 ZonedDateTime.now(ZoneOffset.UTC),
                 cmd.getOptionValue("description"));
-        writeToFile(changeSet, databaseType, outputPath);
+        writeToFile(changeSet, newSchema, databaseType, outputPath);
         System.out.println("Wrote migration to " + outputPath);
       } else if (cmd.hasOption("o")) {
-        writeToFile(changeSet, databaseType, Path.of(cmd.getOptionValue("o")));
+        writeToFile(changeSet, newSchema, databaseType, Path.of(cmd.getOptionValue("o")));
       } else {
-        writeToStdout(changeSet, databaseType);
+        writeToStdout(changeSet, newSchema, databaseType);
       }
     } catch (ParseException e) {
       System.err.println("Error: " + e.getMessage());
@@ -241,16 +241,18 @@ public class GitSchemaDiffCli {
     }
   }
 
-  private static void writeToStdout(ChangeSet changeSet, DatabaseType databaseType) {
+  private static void writeToStdout(
+      ChangeSet changeSet, Schema newSchema, DatabaseType databaseType) {
     try (var writer = new PrintWriter(System.out)) {
-      new GenMigration().generateMigrationSQL(databaseType, changeSet, writer);
+      new GenMigration().generateMigrationSQL(databaseType, changeSet, newSchema, writer);
     }
   }
 
-  private static void writeToFile(ChangeSet changeSet, DatabaseType databaseType, Path outputPath)
+  private static void writeToFile(
+      ChangeSet changeSet, Schema newSchema, DatabaseType databaseType, Path outputPath)
       throws IOException {
     try (var writer = new PrintWriter(outputPath.toFile())) {
-      new GenMigration().generateMigrationSQL(databaseType, changeSet, writer);
+      new GenMigration().generateMigrationSQL(databaseType, changeSet, newSchema, writer);
     }
   }
 
