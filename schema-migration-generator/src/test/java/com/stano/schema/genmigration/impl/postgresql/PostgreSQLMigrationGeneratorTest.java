@@ -39,6 +39,7 @@ import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.RelationType;
 import com.stano.schema.model.Schema;
+import com.stano.schema.model.Table;
 import com.stano.schema.model.View;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -54,7 +55,7 @@ class PostgreSQLMigrationGeneratorTest {
   @DisplayName("generates CREATE TABLE for add-table change")
   void generatesCreateTable() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -64,7 +65,7 @@ class PostgreSQLMigrationGeneratorTest {
     gen.generate();
 
     String sql = sw.toString();
-    assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS users ()"));
+    assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS users\n("));
   }
 
   @Test
@@ -482,7 +483,7 @@ class PostgreSQLMigrationGeneratorTest {
   @DisplayName("includes statement separator in output")
   void includesStatementSeparator() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -744,5 +745,10 @@ class PostgreSQLMigrationGeneratorTest {
     String sql = sw.toString();
     assertTrue(sql.contains("ADD COLUMN IF NOT EXISTS seq serial"), sql);
     assertFalse(sql.contains("Migration halted"), sql);
+  }
+
+  private static Table emptyTable(String name) {
+    Schema schema = new Schema(PostgreSQLMigrationGeneratorTest.class.getResource("/"));
+    return new Table(schema, null, name, null, null, false);
   }
 }

@@ -9,6 +9,8 @@ import com.stano.schema.diff.change.AddTableChange;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnType;
 import com.stano.schema.model.DatabaseType;
+import com.stano.schema.model.Schema;
+import com.stano.schema.model.Table;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +24,7 @@ class MigrationGeneratorIntegrationTest {
   void generatesDifferentSqlPerDialect() {
     // Build a simple changeset
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
     Column emailCol =
         new Column(
             "email", ColumnType.VARCHAR, 255, 0, false, null, null, null, null, null, null, null);
@@ -58,7 +60,7 @@ class MigrationGeneratorIntegrationTest {
   @DisplayName("uses correct statement separator per dialect")
   void usesCorrectStatementSeparator() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     GenMigration genMigration = new GenMigration();
 
@@ -81,9 +83,9 @@ class MigrationGeneratorIntegrationTest {
   @DisplayName("handles multiple changes in sequence")
   void handlesMultipleChanges() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
-    changeSet.addChange(new AddTableChange("posts"));
-    changeSet.addChange(new AddTableChange("comments"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
+    changeSet.addChange(new AddTableChange(emptyTable("posts")));
+    changeSet.addChange(new AddTableChange(emptyTable("comments")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -94,5 +96,10 @@ class MigrationGeneratorIntegrationTest {
     assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS users"));
     assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS posts"));
     assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS comments"));
+  }
+
+  private static Table emptyTable(String name) {
+    Schema schema = new Schema(MigrationGeneratorIntegrationTest.class.getResource("/"));
+    return new Table(schema, null, name, null, null, false);
   }
 }

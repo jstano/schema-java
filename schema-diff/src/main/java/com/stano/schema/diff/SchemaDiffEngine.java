@@ -257,7 +257,7 @@ public class SchemaDiffEngine {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
       if (!oldTablesByName.containsKey(newTable.getName())) {
-        changeSet.addChange(new AddTableChange(newTable.getName()));
+        changeSet.addChange(new AddTableChange(newTable));
       }
     }
   }
@@ -267,11 +267,7 @@ public class SchemaDiffEngine {
     for (Table newTable : newSchema.getTables()) {
       Table oldTable = oldTablesByName.get(newTable.getName());
       if (oldTable == null) {
-        // New table, all columns will be added via AddColumnChange
-        for (Column newColumn : newTable.getColumns()) {
-          changeSet.addChange(new AddColumnChange(newTable.getName(), newColumn));
-        }
-        continue;
+        continue; // AddTableChange creates the table with all its columns
       }
       Map<String, Column> oldColumnsByName = indexColumnsByName(oldTable);
       for (Column newColumn : newTable.getColumns()) {
@@ -304,14 +300,7 @@ public class SchemaDiffEngine {
     for (Table newTable : newSchema.getTables()) {
       Table oldTable = oldTablesByName.get(newTable.getName());
       if (oldTable == null) {
-        // New table, all keys will be added
-        int uniqueOrdinal = 0;
-        for (Key newKey : newTable.getKeys()) {
-          if (newKey.getType() == KeyType.UNIQUE) {
-            uniqueOrdinal++;
-          }
-          changeSet.addChange(new AddKeyChange(newTable.getName(), newKey, uniqueOrdinal));
-        }
+        // Primary and unique keys are part of AddTableChange; only the indexes are separate.
         int indexOrdinal = 0;
         for (Key newKey : newTable.getIndexes()) {
           if (newKey.getType() == KeyType.INDEX) {
@@ -353,11 +342,7 @@ public class SchemaDiffEngine {
     for (Table newTable : newSchema.getTables()) {
       Table oldTable = oldTablesByName.get(newTable.getName());
       if (oldTable == null) {
-        // New table, all constraints will be added
-        for (Constraint newConstraint : newTable.getConstraints()) {
-          changeSet.addChange(new AddConstraintChange(newTable.getName(), newConstraint));
-        }
-        continue;
+        continue; // constraints are part of AddTableChange
       }
       for (Constraint newConstraint : newTable.getConstraints()) {
         if (!containsConstraint(oldTable.getConstraints(), newConstraint)) {
@@ -372,10 +357,8 @@ public class SchemaDiffEngine {
     for (Table newTable : newSchema.getTables()) {
       Table oldTable = oldTablesByName.get(newTable.getName());
 
-      // A brand-new table (no oldTable) still needs its relations emitted - addTables() only
-      // creates an empty stub table, and the column/key changes that follow build it up via
-      // separate ALTER TABLE statements that don't touch relations - so compare against an
-      // empty list rather than skipping the table entirely.
+      // A brand-new table (no oldTable) still needs its relations emitted - AddTableChange
+      // doesn't include them - so compare against an empty list rather than skipping the table.
       List<Relation> oldRelations = oldTable == null ? List.of() : oldTable.getRelations();
 
       // See dropRelations - same ordinal so an added relation gets the name the create path
@@ -560,8 +543,7 @@ public class SchemaDiffEngine {
                     && trimmed(t.getTriggerText()).equals(trimmed(target.getTriggerText())));
   }
 
-  // Java's AddTableChange only creates an empty table that columns are then added to, so nothing
-  // else emits a new table's initial data: it is diffed against an empty list.
+  // AddTableChange doesn't include initial data, so a new table's is diffed against an empty list.
   private void addInitialData(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {

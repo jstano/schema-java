@@ -24,7 +24,6 @@ import com.stano.schema.genmigration.impl.common.MigrationGenerator;
 import com.stano.schema.genmigration.impl.common.MigrationGeneratorOptions;
 import com.stano.schema.gensql.impl.common.ColumnTypeMapper;
 import com.stano.schema.gensql.impl.h2.H2ColumnTypeMapper;
-import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnPair;
 import com.stano.schema.model.ColumnType;
@@ -43,15 +42,12 @@ public class H2MigrationGenerator extends MigrationGenerator {
 
   public H2MigrationGenerator(MigrationGeneratorOptions options) {
     super(options);
-    this.mapper = new H2ColumnTypeMapper(BooleanMode.NATIVE, options.getSchema());
+    this.mapper = new H2ColumnTypeMapper(booleanMode(options), options.getSchema());
   }
 
   @Override
   protected void generateAddTable(AddTableChange change) {
-    PrintWriter w = options.getWriter();
-    w.println("CREATE TABLE IF NOT EXISTS " + change.getTableName() + " ()");
-    w.print(options.getStatementSeparator());
-    w.println();
+    writeCreateTable(change.getTable(), "CREATE TABLE IF NOT EXISTS " + change.getTableName());
   }
 
   @Override
@@ -101,8 +97,8 @@ public class H2MigrationGenerator extends MigrationGenerator {
       if (col.isRequired()) {
         sb.append(" NOT NULL");
       }
-    } else if (col.getDefaultConstraint() != null) {
-      sb.append(" DEFAULT ").append(col.getDefaultConstraint());
+    } else if (defaultSql(change.getTableName(), col) != null) {
+      sb.append(" DEFAULT ").append(defaultSql(change.getTableName(), col));
     }
     w.println(sb.toString());
     w.print(options.getStatementSeparator());
@@ -175,8 +171,8 @@ public class H2MigrationGenerator extends MigrationGenerator {
     if (!Objects.equals(oldCol.getDefaultConstraint(), newCol.getDefaultConstraint())) {
       writeStatement(
           alter
-              + (newCol.getDefaultConstraint() != null
-                  ? " SET DEFAULT " + newCol.getDefaultConstraint()
+              + (defaultSql(table, newCol) != null
+                  ? " SET DEFAULT " + defaultSql(table, newCol)
                   : " DROP DEFAULT"));
     }
 

@@ -1,5 +1,6 @@
 package com.stano.schema.gensql.impl.common;
 
+import com.stano.schema.model.Column;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.ForeignKeyMode;
 import com.stano.schema.model.Schema;
@@ -173,6 +174,32 @@ public abstract class SQLGenerator {
 
   /** Outputs any other, dialect-specific SQL that should appear after all other generated DDL. */
   protected abstract void outputOtherSqlBottom();
+
+  /**
+   * Writes the {@code create table} statement for a single table (see {@link
+   * TableGenerator#outputCreateTable}), for migrations that add a table. The default implementation
+   * throws {@link UnsupportedOperationException}; the concrete generators override it.
+   *
+   * @param table the table to create
+   * @param createClause the text before the opening parenthesis
+   * @param tableName the name any follow-up statements should use for the table
+   */
+  public void outputCreateTable(Table table, String createClause, String tableName) {
+    throw new UnsupportedOperationException();
+  }
+
+  /**
+   * Returns the {@code default} expression a fresh install gives a column (boolean literals for the
+   * schema's boolean mode, the dialect's uuid function), or {@code null} if it gets none. The
+   * default implementation throws {@link UnsupportedOperationException}; the concrete generators
+   * override it.
+   *
+   * @param table the table the column belongs to
+   * @param column the column
+   */
+  public String getColumnDefaultValue(Table table, Column column) {
+    throw new UnsupportedOperationException();
+  }
 
   /**
    * Returns this dialect's {@link ColumnConstraintGenerator}, for callers that need to render a

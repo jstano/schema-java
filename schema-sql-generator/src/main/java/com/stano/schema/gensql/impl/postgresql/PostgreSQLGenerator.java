@@ -11,6 +11,7 @@ import com.stano.schema.gensql.impl.common.SQLGeneratorOptions;
 import com.stano.schema.gensql.impl.common.TableGenerator;
 import com.stano.schema.gensql.impl.common.TriggerGenerator;
 import com.stano.schema.gensql.impl.common.ViewGenerator;
+import com.stano.schema.model.Column;
 import com.stano.schema.model.EnumType;
 import com.stano.schema.model.Table;
 import java.util.Comparator;
@@ -149,39 +150,40 @@ public class PostgreSQLGenerator extends SQLGenerator {
   private void createUUIDFunctions() {
 
     if (getSqlGeneratorOptions().getTargetPostgresVersion() < 18) {
-      sqlWriter.println(
-          "create or replace function uuidv7() returns uuid language sql volatile parallel safe"
-              + " as $$");
-      sqlWriter.println(
-          "   -- The low 6 bytes (48 bits) of the UNIX timestamp in milliseconds replace the first"
-              + " 6 bytes of a random");
-      sqlWriter.println(
-          "   -- v4 uuid (which already carries the RFC 4122 variant); byte 6 gets the version"
-              + " nibble 0111 (UUID v7)");
-      sqlWriter.println("   select encode(");
-      sqlWriter.println("      set_byte(");
-      sqlWriter.println("         overlay(");
-      sqlWriter.println("            uuid_send(gen_random_uuid())");
-      sqlWriter.println(
-          "            placing substring(int8send(floor(extract(epoch from clock_timestamp()) *"
-              + " 1000)::bigint) from 3)");
-      sqlWriter.println("            from 1 for 6");
-      sqlWriter.println("         ),");
-      sqlWriter.println("         6,");
-      sqlWriter.println("         (get_byte(uuid_send(gen_random_uuid()), 6) & 15) | 112");
-      sqlWriter.println("      ),");
-      sqlWriter.println("      'hex'");
-      sqlWriter.println("   )::uuid;");
-      sqlWriter.println("$$" + statementSeparator);
+      sqlWriter.println(uuidV7FunctionSql() + statementSeparator);
       sqlWriter.println();
     }
-
     sqlWriter.println(
         "create or replace function generate_uuid() returns uuid language sql volatile"
             + " parallel safe as $$");
     sqlWriter.println("   select uuidv7();");
     sqlWriter.println("$$" + statementSeparator);
     sqlWriter.println();
+  }
+
+  /**
+   * The statement, without a separator, that creates the {@code uuidv7()} polyfill for PostgreSQL
+   * versions before 18. Migrations use it when they add a table to a database that lacks it.
+   */
+  public static String uuidV7FunctionSql() {
+    return """
+    create or replace function uuidv7() returns uuid language sql volatile parallel safe as $$
+       -- The low 6 bytes (48 bits) of the UNIX timestamp in milliseconds replace the first 6 bytes of a random
+       -- v4 uuid (which already carries the RFC 4122 variant); byte 6 gets the version nibble 0111 (UUID v7)
+       select encode(
+          set_byte(
+             overlay(
+                uuid_send(gen_random_uuid())
+                placing substring(int8send(floor(extract(epoch from clock_timestamp()) * 1000)::bigint) from 3)
+                from 1 for 6
+             ),
+             6,
+             (get_byte(uuid_send(gen_random_uuid()), 6) & 15) | 112
+          ),
+          'hex'
+       )::uuid;
+    $$\
+    """;
   }
 
   private void createExtensions() {
@@ -227,6 +229,16 @@ public class PostgreSQLGenerator extends SQLGenerator {
           "create type " + enumName + " as enum (" + values + ")" + statementSeparator);
       sqlWriter.println();
     }
+  }
+
+  @Override
+  public void outputCreateTable(Table table, String createClause, String tableName) {
+    tableGenerator.outputCreateTable(table, createClause, tableName);
+  }
+
+  @Override
+  public String getColumnDefaultValue(Table table, Column column) {
+    return tableGenerator.getColumnDefaultValue(table, column);
   }
 
   @Override

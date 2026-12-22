@@ -35,6 +35,7 @@ import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.RelationType;
 import com.stano.schema.model.Schema;
+import com.stano.schema.model.Table;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
@@ -49,7 +50,7 @@ class SQLServerMigrationGeneratorTest {
   @DisplayName("generates CREATE TABLE for add-table change")
   void generatesCreateTable() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -59,7 +60,7 @@ class SQLServerMigrationGeneratorTest {
     gen.generate();
 
     String sql = sw.toString();
-    assertTrue(sql.contains("CREATE TABLE users ()"));
+    assertTrue(sql.contains("CREATE TABLE users\n("));
   }
 
   @Test
@@ -124,7 +125,7 @@ class SQLServerMigrationGeneratorTest {
   @DisplayName("uses GO statement separator for SQL Server")
   void useGoSeparator() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -234,7 +235,7 @@ class SQLServerMigrationGeneratorTest {
   @DisplayName("guards CREATE TABLE with an OBJECT_ID existence check")
   void generatesCreateTableIsGuarded() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("items"));
+    changeSet.addChange(new AddTableChange(emptyTable("items")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -245,7 +246,7 @@ class SQLServerMigrationGeneratorTest {
 
     String sql = sw.toString();
     assertTrue(
-        sql.contains("IF OBJECT_ID('items', 'U') IS NULL CREATE TABLE items ()"), "got: " + sql);
+        sql.contains("IF OBJECT_ID('items', 'U') IS NULL\nCREATE TABLE items\n("), "got: " + sql);
   }
 
   @Test
@@ -591,5 +592,10 @@ class SQLServerMigrationGeneratorTest {
     String sql = sw.toString();
     assertTrue(sql.contains("ADD seq integer identity(1,1) NOT NULL"), sql);
     assertFalse(sql.contains("THROW"), sql);
+  }
+
+  private static Table emptyTable(String name) {
+    Schema schema = new Schema(SQLServerMigrationGeneratorTest.class.getResource("/"));
+    return new Table(schema, null, name, null, null, false);
   }
 }

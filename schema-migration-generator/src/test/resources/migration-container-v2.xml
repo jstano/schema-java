@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<database xmlns="http://stano.com/database"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://stano.com/database http://schema.stano.com/schema.xsd">
+  <table name="Account">
+    <columns>
+      <column name="ID" type="sequence" required="true"/>
+      <column name="Name" type="varchar" length="50" required="true"/>
+      <column name="Nickname" type="varchar" length="50"/>
+      <column name="Active" type="boolean" required="true" default="true"/>
+    </columns>
+    <keys>
+      <primary>
+        <column name="ID"/>
+      </primary>
+    </keys>
+  </table>
+
+  <table name="Login">
+    <columns>
+      <column name="ID" type="uuid" required="true"/>
+      <column name="AccountID" type="int" required="true"/>
+      <column name="Code" type="varchar" length="20" required="true"/>
+      <column name="Method" type="enum" enumType="MethodType" required="true"/>
+      <column name="Attempts" type="int" required="true" minValue="1" maxValue="5"/>
+    </columns>
+    <keys>
+      <primary>
+        <column name="ID"/>
+      </primary>
+      <unique>
+        <column name="Code"/>
+      </unique>
+      <index>
+        <column name="Attempts"/>
+      </index>
+    </keys>
+    <relations>
+      <relation src="AccountID" table="Account" column="ID" type="cascade"/>
+    </relations>
+  </table>
+
+  <enum name="MethodType">
+    <value name="PASSWORD" code="P"/>
+    <value name="TOKEN" code="T"/>
+  </enum>
+</database>

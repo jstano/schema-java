@@ -11,6 +11,7 @@ import com.stano.schema.gensql.impl.common.SQLGeneratorOptions;
 import com.stano.schema.gensql.impl.common.TableGenerator;
 import com.stano.schema.gensql.impl.common.TriggerGenerator;
 import com.stano.schema.gensql.impl.common.ViewGenerator;
+import com.stano.schema.model.Column;
 import com.stano.schema.model.Table;
 import java.util.ArrayList;
 import java.util.List;
@@ -145,6 +146,16 @@ public class SQLServerGenerator extends SQLGenerator {
   protected void outputProcedures() {
 
     procedureGenerator.outputProcedures();
+  }
+
+  @Override
+  public void outputCreateTable(Table table, String createClause, String tableName) {
+    tableGenerator.outputCreateTable(table, createClause, tableName);
+  }
+
+  @Override
+  public String getColumnDefaultValue(Table table, Column column) {
+    return tableGenerator.getColumnDefaultValue(table, column);
   }
 
   @Override

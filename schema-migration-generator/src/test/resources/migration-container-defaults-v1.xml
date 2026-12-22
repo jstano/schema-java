@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<database xmlns="http://stano.com/database"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://stano.com/database http://schema.stano.com/schema.xsd">
+  <table name="Account">
+    <columns>
+      <column name="ID" type="sequence" required="true"/>
+      <column name="Name" type="varchar" length="50" required="true"/>
+      <column name="Flag" type="boolean" required="true" default="true"/>
+    </columns>
+    <keys>
+      <primary>
+        <column name="ID"/>
+      </primary>
+    </keys>
+  </table>
+</database>

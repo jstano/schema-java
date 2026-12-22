@@ -26,7 +26,7 @@ import com.stano.schema.genmigration.impl.common.MigrationGenerator;
 import com.stano.schema.genmigration.impl.common.MigrationGeneratorOptions;
 import com.stano.schema.gensql.impl.common.ColumnTypeMapper;
 import com.stano.schema.gensql.impl.postgresql.PostgreSQLColumnTypeMapper;
-import com.stano.schema.model.BooleanMode;
+import com.stano.schema.gensql.impl.postgresql.PostgreSQLGenerator;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnPair;
 import com.stano.schema.model.ColumnType;
@@ -38,22 +38,56 @@ import com.stano.schema.model.View;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
 public class PostgreSQLMigrationGenerator extends MigrationGenerator {
   private final java.util.Set<View> pendingViews = new java.util.LinkedHashSet<>();
   private final ColumnTypeMapper mapper;
+  private boolean uuidV7Ensured;
 
   public PostgreSQLMigrationGenerator(MigrationGeneratorOptions options) {
     super(options);
-    this.mapper = new PostgreSQLColumnTypeMapper(BooleanMode.NATIVE, options.getSchema());
+    this.mapper = new PostgreSQLColumnTypeMapper(booleanMode(options), options.getSchema());
   }
 
   @Override
   protected void generateAddTable(AddTableChange change) {
+    String createTable =
+        renderCreateTable(change.getTable(), "CREATE TABLE IF NOT EXISTS " + change.getTableName());
+    ensureUuidV7(createTable);
+    options.getWriter().print(createTable);
+  }
+
+  @Override
+  protected String defaultSql(String tableName, Column column) {
+    String sql = super.defaultSql(tableName, column);
+    // Every caller is about to write this default, so the function has to exist first.
+    ensureUuidV7(sql);
+    return sql;
+  }
+
+  private void ensureUuidV7(String sql) {
+    if (sql != null && sql.contains("uuidv7()") && !uuidV7Ensured) {
+      writeUuidV7IfMissing();
+      uuidV7Ensured = true;
+    }
+  }
+
+  /**
+   * PostgreSQL only has {@code uuidv7()} built in from 18 on, and a database that was never
+   * installed from this schema may not have the polyfill yet.
+   */
+  private void writeUuidV7IfMissing() {
     PrintWriter w = options.getWriter();
-    w.println("CREATE TABLE IF NOT EXISTS " + change.getTableName() + " ()");
+    w.println("DO $do$");
+    w.println("BEGIN");
+    w.println("  IF to_regprocedure('uuidv7()') IS NULL THEN");
+    w.println(PostgreSQLGenerator.uuidV7FunctionSql() + ";");
+    w.println("  END IF;");
+    w.println("END");
+    w.println("$do$");
     w.print(options.getStatementSeparator());
     w.println();
   }
@@ -121,7 +155,7 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
               + (col.isRequired() ? " NOT NULL" : ""));
       w.print(options.getStatementSeparator());
       w.println();
-    } else if (col.isRequired() && col.getDefaultConstraint() == null && !isSequence(col)) {
+    } else if (col.isRequired() && defaultSql(table, col) == null && !isSequence(col)) {
       // serial/bigserial carries its own nextval default, so existing rows are filled for free.
       writeNotNullColumnWithBackfillGuard(table, col);
     } else {
@@ -132,8 +166,8 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
           .append(col.getName())
           .append(" ")
           .append(mapper.toSqlType(col));
-      if (col.getDefaultConstraint() != null) {
-        sb.append(" DEFAULT ").append(col.getDefaultConstraint());
+      if (defaultSql(table, col) != null) {
+        sb.append(" DEFAULT ").append(defaultSql(table, col));
       }
       w.println(sb.toString());
       w.print(options.getStatementSeparator());
@@ -299,8 +333,8 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
               + table
               + " ALTER COLUMN "
               + newCol.getName()
-              + (newCol.getDefaultConstraint() != null
-                  ? " SET DEFAULT " + newCol.getDefaultConstraint()
+              + (defaultSql(table, newCol) != null
+                  ? " SET DEFAULT " + defaultSql(table, newCol)
                   : " DROP DEFAULT"));
       w.print(options.getStatementSeparator());
       w.println();
@@ -625,7 +659,8 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
     w.println("BEGIN");
     w.println(
         "  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '"
-            + constraintName
+            // Postgres folds the unquoted name in ADD CONSTRAINT to lower case.
+            + constraintName.toLowerCase(Locale.ROOT)
             + "' AND conrelid = '"
             + tableName
             + "'::regclass) THEN");

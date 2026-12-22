@@ -34,7 +34,9 @@ import com.stano.schema.gensql.impl.common.OutputMode;
 import com.stano.schema.gensql.impl.common.SQLGenerator;
 import com.stano.schema.gensql.impl.common.SQLGeneratorFactory;
 import com.stano.schema.gensql.impl.common.SQLGeneratorOptions;
+import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.Column;
+import com.stano.schema.model.ColumnType;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.EnumValue;
 import com.stano.schema.model.ForeignKeyMode;
@@ -541,6 +543,66 @@ public abstract class MigrationGenerator {
     return getColumnConstraintGenerator().getCheckConstraintSQL(column);
   }
 
+  /** The schema's boolean mode, or native booleans when there is no schema to ask. */
+  protected static BooleanMode booleanMode(MigrationGeneratorOptions options) {
+    Schema schema = options.getSchema();
+    return schema == null ? BooleanMode.NATIVE : schema.getBooleanMode();
+  }
+
+  /**
+   * Returns a column's {@code DEFAULT} expression for this dialect, or {@code null} if it has none,
+   * using the same rules as a fresh install. Without the table in a {@link Schema} only native
+   * boolean defaults can be translated, and anything else is passed through.
+   */
+  protected String defaultSql(String tableName, Column column) {
+    Schema schema = options.getSchema();
+    Table table = schema == null ? null : schema.getOptionalTable(tableName).orElse(null);
+    if (table != null) {
+      return getSqlGenerator().getColumnDefaultValue(table, column);
+    }
+
+    String value = column.getDefaultConstraint();
+    if (value == null || column.getType() != ColumnType.BOOLEAN) {
+      return value;
+    }
+    boolean sqlServer = options.getDatabaseType() == DatabaseType.SQL_SERVER;
+    return Column.parseBooleanDefault(value)
+        .map(b -> sqlServer ? (b ? "1" : "0") : String.valueOf(b))
+        .orElse(null);
+  }
+
+  /** Writes the full {@code CREATE TABLE} statement built by {@link #renderCreateTable}. */
+  protected final void writeCreateTable(Table table, String createClause) {
+    options.getWriter().print(renderCreateTable(table, createClause));
+  }
+
+  /**
+   * Renders the full {@code CREATE TABLE} statement for a new table with the dialect's own table
+   * generator, so it matches a fresh install. The table name is left unqualified, like every other
+   * statement in a migration.
+   *
+   * @param table the table to create
+   * @param createClause the text before the opening parenthesis, including any existence guard
+   */
+  protected final String renderCreateTable(Table table, String createClause) {
+    Schema schema = table.getSchema();
+    StringWriter buffer = new StringWriter();
+    PrintWriter bufferWriter = new PrintWriter(buffer);
+    new SQLGeneratorFactory()
+        .createSQLGenerator(
+            new SQLGeneratorOptions(
+                schema,
+                bufferWriter,
+                options.getDatabaseType(),
+                schema.getForeignKeyMode(),
+                schema.getBooleanMode(),
+                OutputMode.ALL,
+                options.getStatementSeparator()))
+        .outputCreateTable(table, createClause, table.getName());
+    bufferWriter.flush();
+    return buffer.toString();
+  }
+
   /**
    * Returns the {@code ck_<table>_<column>_<hash>} name the real {@code CREATE TABLE} generator
    * would give this column's check constraint, so a migration-generated constraint matches what a
@@ -554,24 +616,33 @@ public abstract class MigrationGenerator {
     return ColumnConstraintGenerator.constraintName(tableName, columnName);
   }
 
-  /**
-   * Builds (and caches) this generator's dialect-specific {@link ColumnConstraintGenerator}, using
-   * an in-memory sink so it can be created without running a full {@code CREATE TABLE} generation.
-   */
   private ColumnConstraintGenerator getColumnConstraintGenerator() {
     if (columnConstraintGenerator == null) {
-      Schema schema = options.getSchema();
-      SQLGeneratorOptions sqlGeneratorOptions =
-          new SQLGeneratorOptions(
-              schema,
-              new PrintWriter(Writer.nullWriter()),
-              options.getDatabaseType(),
-              ForeignKeyMode.RELATIONS,
-              schema.getBooleanMode(),
-              OutputMode.ALL);
-      SQLGenerator sqlGenerator = new SQLGeneratorFactory().createSQLGenerator(sqlGeneratorOptions);
-      columnConstraintGenerator = sqlGenerator.getColumnConstraintGenerator();
+      columnConstraintGenerator = getSqlGenerator().getColumnConstraintGenerator();
     }
     return columnConstraintGenerator;
+  }
+
+  private SQLGenerator sqlGenerator;
+
+  /**
+   * Builds (and caches) the dialect's {@link SQLGenerator} with an in-memory sink, for asking how
+   * it would render a single column. Requires a {@link Schema}.
+   */
+  private SQLGenerator getSqlGenerator() {
+    if (sqlGenerator == null) {
+      Schema schema = options.getSchema();
+      sqlGenerator =
+          new SQLGeneratorFactory()
+              .createSQLGenerator(
+                  new SQLGeneratorOptions(
+                      schema,
+                      new PrintWriter(Writer.nullWriter()),
+                      options.getDatabaseType(),
+                      ForeignKeyMode.RELATIONS,
+                      schema.getBooleanMode(),
+                      OutputMode.ALL));
+    }
+    return sqlGenerator;
   }
 }

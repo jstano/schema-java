@@ -124,6 +124,13 @@ Enforced by `.editorconfig`:
 - Mocking: `@Mock`, `@ExtendWith(MockitoExtension.class)` for behavior verification
 - Assertions: JUnit 5 `Assertions` or Hamcrest matchers
 
+### Container Tests
+`*MigrationContainerTest` in `schema-migration-generator` applies generated migrations to real PostgreSQL and SQL Server containers (Testcontainers). They are skipped, not failed, when Docker isn't found, so check the test report before assuming they ran. SQL Server has no ARM image: on Apple Silicon the Docker VM needs Rosetta, or that test fails. With Colima, set first:
+```bash
+export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+```
+
 ### Test Execution
 - **Run under JUnit Platform:** `useJUnitPlatform()` configured in the convention plugin
 - **JVM Args for Tests:** `--add-opens java.base/java.lang.reflect` and `java.base/java.lang` (required by Mockito)

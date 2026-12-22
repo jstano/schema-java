@@ -36,6 +36,7 @@ import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.RelationType;
 import com.stano.schema.model.Schema;
+import com.stano.schema.model.Table;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
@@ -50,7 +51,7 @@ class H2MigrationGeneratorTest {
   @DisplayName("generates CREATE TABLE for add-table change")
   void generatesCreateTable() {
     ChangeSet changeSet = new ChangeSet();
-    changeSet.addChange(new AddTableChange("users"));
+    changeSet.addChange(new AddTableChange(emptyTable("users")));
 
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
@@ -59,7 +60,7 @@ class H2MigrationGeneratorTest {
     gen.generate();
 
     String sql = sw.toString();
-    assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS users ()"));
+    assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS users\n("));
   }
 
   @Test
@@ -466,5 +467,10 @@ class H2MigrationGeneratorTest {
 
     String sql = sw.toString();
     assertTrue(sql.contains("DROP COLUMN IF EXISTS legacy"), "got: " + sql);
+  }
+
+  private static Table emptyTable(String name) {
+    Schema schema = new Schema(H2MigrationGeneratorTest.class.getResource("/"));
+    return new Table(schema, null, name, null, null, false);
   }
 }

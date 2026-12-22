@@ -7,6 +7,7 @@ import com.stano.schema.gensql.impl.common.SQLGenerator;
 import com.stano.schema.gensql.impl.common.SQLGeneratorOptions;
 import com.stano.schema.gensql.impl.common.TableGenerator;
 import com.stano.schema.gensql.impl.common.ViewGenerator;
+import com.stano.schema.model.Column;
 import com.stano.schema.model.Table;
 
 public class H2Generator extends SQLGenerator {
@@ -67,6 +68,16 @@ public class H2Generator extends SQLGenerator {
 
   @Override
   protected void outputProcedures() {}
+
+  @Override
+  public void outputCreateTable(Table table, String createClause, String tableName) {
+    tableGenerator.outputCreateTable(table, createClause, tableName);
+  }
+
+  @Override
+  public String getColumnDefaultValue(Table table, Column column) {
+    return tableGenerator.getColumnDefaultValue(table, column);
+  }
 
   @Override
   public ColumnConstraintGenerator getColumnConstraintGenerator() {

@@ -1,5 +1,6 @@
 package com.stano.schema.gensql.impl.common;
 
+import com.stano.schema.model.Column;
 import com.stano.schema.model.InitialData;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Table;
@@ -128,6 +129,30 @@ public abstract class TableGenerator extends BaseGenerator {
 
   protected abstract IndexGenerator getIndexGenerator();
 
+  /**
+   * Writes just the {@code create table} statement for one table: columns, primary and unique keys,
+   * and check constraints, exactly as a fresh install would, but without its drop, indexes or
+   * initial data.
+   *
+   * @param table the table to create
+   * @param createClause the text before the opening parenthesis, e.g. {@code create table foo}
+   * @param tableName the name any follow-up statements should use for the table
+   */
+  public void outputCreateTable(Table table, String createClause, String tableName) {
+    sqlWriter.println(createClause);
+    sqlWriter.println("(");
+    outputTableDefinition(table);
+    outputTableFooter(table, tableName);
+  }
+
+  /**
+   * Returns the {@code default} expression a fresh install gives a column, or {@code null} if it
+   * gets none.
+   */
+  public String getColumnDefaultValue(Table table, Column column) {
+    return getColumnGenerator().getDefaultValue(table, column);
+  }
+
   protected void outputTable(Table table) {
     LOGGER.debug("Generating SQL for table " + getFullyQualifiedTableName(table));
 
@@ -178,6 +203,10 @@ public abstract class TableGenerator extends BaseGenerator {
   }
 
   protected void outputTableFooter(Table table) {
+    outputTableFooter(table, getFullyQualifiedTableName(table));
+  }
+
+  protected void outputTableFooter(Table table, String tableName) {
     sqlWriter.println(")" + statementSeparator);
     sqlWriter.println();
   }

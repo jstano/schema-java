@@ -46,7 +46,7 @@ class SQLServerTableGenerator extends TableGenerator {
   }
 
   @Override
-  protected void outputTableFooter(Table table) {
+  protected void outputTableFooter(Table table, String tableName) {
     if (table.getOptions().contains(TableOption.COMPRESS)) {
       sqlWriter.println(") with (data_compression = page)" + statementSeparator);
     } else {
@@ -59,7 +59,7 @@ class SQLServerTableGenerator extends TableGenerator {
       sqlWriter.println();
       sqlWriter.println(
           "alter table "
-              + getFullyQualifiedTableName(table)
+              + tableName
               + " set (lock_escalation = "
               + table.getLockEscalation().name().toLowerCase()
               + ")"

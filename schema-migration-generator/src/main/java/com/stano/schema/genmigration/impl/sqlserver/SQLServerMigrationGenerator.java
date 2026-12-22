@@ -25,7 +25,6 @@ import com.stano.schema.genmigration.impl.common.MigrationGeneratorOptions;
 import com.stano.schema.gensql.impl.common.ColumnGenerator;
 import com.stano.schema.gensql.impl.common.ColumnTypeMapper;
 import com.stano.schema.gensql.impl.sqlserver.SQLServerColumnTypeMapper;
-import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnPair;
 import com.stano.schema.model.ColumnType;
@@ -50,20 +49,17 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
 
   public SQLServerMigrationGenerator(MigrationGeneratorOptions options) {
     super(options);
-    this.mapper = new SQLServerColumnTypeMapper(BooleanMode.NATIVE, options.getSchema());
+    this.mapper = new SQLServerColumnTypeMapper(booleanMode(options), options.getSchema());
   }
 
   @Override
   protected void generateAddTable(AddTableChange change) {
-    PrintWriter w = options.getWriter();
-    w.println(
+    writeCreateTable(
+        change.getTable(),
         "IF OBJECT_ID('"
             + change.getTableName()
-            + "', 'U') IS NULL CREATE TABLE "
-            + change.getTableName()
-            + " ()");
-    w.print(options.getStatementSeparator());
-    w.println();
+            + "', 'U') IS NULL\nCREATE TABLE "
+            + change.getTableName());
   }
 
   @Override
@@ -137,7 +133,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
               + (col.isRequired() ? " NOT NULL" : ""));
       w.print(options.getStatementSeparator());
       w.println();
-    } else if (col.isRequired() && col.getDefaultConstraint() == null && !isIdentity(col)) {
+    } else if (col.isRequired() && defaultSql(table, col) == null && !isIdentity(col)) {
       // An identity column numbers existing rows itself, so there is nothing to backfill.
       writeNotNullColumnWithBackfillGuard(table, col);
     } else {
@@ -151,11 +147,11 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
           .append(" ")
           .append(mapper.toSqlType(col))
           .append(col.isRequired() || isIdentity(col) ? " NOT NULL" : " NULL");
-      if (col.getDefaultConstraint() != null) {
+      if (defaultSql(table, col) != null) {
         sb.append(" CONSTRAINT ")
             .append(ColumnGenerator.defaultConstraintName(table, col.getName()))
             .append(" DEFAULT ")
-            .append(col.getDefaultConstraint());
+            .append(defaultSql(table, col));
       }
       w.println(sb.toString());
       w.print(options.getStatementSeparator());
@@ -357,7 +353,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.print(options.getStatementSeparator());
     w.println();
 
-    if (newCol.getDefaultConstraint() != null) {
+    if (defaultSql(table, newCol) != null) {
       String name = ColumnGenerator.defaultConstraintName(table, newCol.getName());
       w.println(
           "IF NOT EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = '"
@@ -367,7 +363,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
               + " ADD CONSTRAINT "
               + name
               + " DEFAULT "
-              + newCol.getDefaultConstraint()
+              + defaultSql(table, newCol)
               + " FOR "
               + newCol.getName());
       w.print(options.getStatementSeparator());
