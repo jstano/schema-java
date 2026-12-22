@@ -39,15 +39,15 @@ This ensures the user has the final say on what gets committed to the repository
 ```
 
 ### Build System
-- **Tool:** Gradle 8.14.2 with Kotlin DSL
+- **Tool:** Gradle 9.6.1 (wrapper) with Kotlin DSL
 - **Java Version:** 21 (source and target compatibility)
-- **Compiler Flags:** `-parameters` enabled, `-Xlint:unchecked`, `-Xlint:deprecation` (via convention plugin)
+- **Compiler Flags:** `-parameters` enabled, `-Xlint:unchecked`, `-Xlint:deprecation` (via the `com.stano.java-library` plugin)
 
 ---
 
 ## Module Structure
 
-All modules are under the `com.stano.schema` package. **Important:** The last three modules are BOMs (platform POMs) and do not contain compiled Java code.
+All modules are under the `com.stano.schema` package. **Important:** `schema-bom`, `schema-platform-dependencies` and `test-platform-dependencies` are BOMs (platform POMs) and do not contain compiled Java code.
 
 | Module | Purpose |
 |---|---|
@@ -60,6 +60,9 @@ All modules are under the `com.stano.schema` package. **Important:** The last th
 | `schema-migrations` | JDBC utility helpers: `MigrationServices`, table existence checks, safe drops, migration tracking. |
 | `schema-reverse-engineer` | Reverse-engineers a live PostgreSQL or SQL Server schema into XML (JDBC metadata plus catalog queries; SQL Server in `SqlServerSchemaReader`). |
 | `schema-diagram-generator` | Generates ER diagrams in Mermaid and PlantUML formats. Per-format implementations in `impl/`. |
+| `schema-diff` | Computes structural differences between two `Schema` models and produces a `ChangeSet`. |
+| `schema-migration-generator` | Generates dialect-specific migration SQL from a `ChangeSet` (`GenMigration`). Pass the new `Schema` so enum columns and column checks are generated correctly. Per-dialect implementations in `impl/`. |
+| `schema-diff-git` | Reads schema XML from git HEAD and the working tree; `GitSchemaDiffCli` diffs them and writes migration SQL. |
 | `schema-bom` | Bill of Materials (BOM) for version-aligned dependency management. |
 | `schema-platform-dependencies` | Internal platform BOM defining third-party version constraints. |
 | `test-platform-dependencies` | Aggregated test dependencies (JUnit 5, Mockito, Logback, etc.). |
@@ -101,7 +104,7 @@ Enforced by `.editorconfig`:
 
 **Class design:**
 - Plain Java POJOs with mutable state and getters/setters (no Lombok, no records)
-- **Build config:** All Java/JaCoCo/publishing config is centralized in `buildSrc/JavaLibraryConventionPlugin`. Module `build.gradle.kts` files are thin—just dependencies and `configurePublishing(...)`.
+- **Build config:** There is no `buildSrc`. Java, JaCoCo and publishing config comes from the external `com.stano.*` Gradle plugins (`com.stano.java-library`, `com.stano.maven-central-publish`, `com.stano.sonar`, `com.stano.settings`), whose source is in the separate `gradle-plugins` repo. The root `build.gradle.kts` applies them to every Java module and sets the per-module POM metadata (`mavenCentralPublish { ... }`, with descriptions in `moduleDescriptions`). Module `build.gradle.kts` files are thin—just dependencies.
 
 ### Design Patterns in Use
 - **Factory Pattern:** `SQLGeneratorFactory` creates per-database `SQLGenerator` implementations; `DiagramGeneratorFactory` for diagram generators.
@@ -133,13 +136,12 @@ Enforced by `.editorconfig`:
 | File/Directory | Purpose |
 |---|---|
 | `settings.gradle.kts` | Gradle multi-project declaration |
-| `build.gradle.kts` (root) | Root build config |
-| `buildSrc/src/main/kotlin/com.stano.schema/JavaLibraryConventionPlugin.kt` | Convention plugin (centralizes all Java/JaCoCo/publishing) |
+| `build.gradle.kts` (root) | Applies the `com.stano.*` plugins to the Java modules; POM metadata and module descriptions |
+| `gradle.properties` | Project `version` (keep in sync with the version in this file) |
 | `.editorconfig` | Enforces 2-space indent, LF, UTF-8 |
 | `.serena/project.yml` | Serena LSP configuration (Java language) |
 | `README.md` | User-facing documentation (comprehensive) |
 | `docs/plans/` | Architecture decision records and planning docs |
-| `publish.sh` | Script to zip per-module staging-deploy directories and upload to Maven Central |
 
 ---
 
@@ -163,14 +165,26 @@ Enforced by `.editorconfig`:
 
 ### Publish locally (for testing)
 ```bash
-./gradlew publish
+./gradlew publishToMavenLocal
 ```
+
+### Release to Maven Central
+Publishing is done by the `com.stano.maven-central-publish` plugin (docs: `gradle-plugins/docs/maven-central-publish.md`). Per module it GPG-signs the publication into `build/staging-deploy`, zips it (`zipStagingDeploy`), and uploads the zip to the Central Portal with `publishingType=AUTOMATIC` (no manual release click).
+
+1. Bump `version` in `gradle.properties` and the version at the top of this file; get the commit approved and pushed.
+2. Run from the repo root:
+```bash
+MAVEN_TOKEN=<central-portal-token> ./gradlew publishToMavenCentral
+```
+- The token comes from the `com.stano.maven.central.token` project property, or else the `MAVEN_TOKEN` environment variable.
+- Signing uses the standard Gradle `signing.*` properties (or in-memory PGP keys). Central rejects unsigned uploads.
+- Releasing publishes outward and can't be undone: only do it with explicit user approval.
 
 ### Add a new module
 1. Create directory: `mkdir schema-new-module`
 2. Add `build.gradle.kts` with standard Java library setup
 3. Add to `settings.gradle.kts`: `include("schema-new-module")`
-4. Follow the convention: thin build config + dependencies, rely on `JavaLibraryConventionPlugin`
+4. Follow the convention: thin build config + dependencies; the root `build.gradle.kts` applies the plugins, so add a `moduleDescriptions` entry there (and a constraint in `schema-bom`)
 
 ---
 
