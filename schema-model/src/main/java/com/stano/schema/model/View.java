@@ -43,6 +43,14 @@ public class View {
   }
 
   /** Returns the database type this view is specific to, or {@code null} for all types. */
+  /** The name other objects use for this view: see {@link QualifiedName}. */
+  public String getQualifiedName() {
+    // A SQL Server view in dbo is in that dialect's default schema, so it overrides a generic one.
+    boolean sqlServerDefault =
+        databaseType == DatabaseType.SQL_SERVER && "dbo".equalsIgnoreCase(schemaName);
+    return QualifiedName.of(sqlServerDefault ? null : schemaName, name);
+  }
+
   public DatabaseType getDatabaseType() {
     return databaseType;
   }

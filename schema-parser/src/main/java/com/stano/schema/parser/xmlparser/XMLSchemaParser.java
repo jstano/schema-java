@@ -1,6 +1,6 @@
 package com.stano.schema.parser.xmlparser;
 
-import java.io.BufferedReader;
+import java.io.InputStream;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
@@ -31,12 +31,13 @@ public class XMLSchemaParser {
    * @throws RuntimeException if the XML reader cannot be created, or if parsing or schema
    *     validation fails; the underlying cause is wrapped
    */
-  public void parse(BufferedReader reader, SchemaContentHandler schemaContentHandler) {
+  /** Parses a stream of bytes, decoded as its XML declaration says (UTF-8 without one). */
+  public void parse(InputStream stream, SchemaContentHandler schemaContentHandler) {
     try {
       XMLReader parser = createXMLReader();
 
       parser.setContentHandler(schemaContentHandler);
-      parser.parse(new InputSource(reader));
+      parser.parse(new InputSource(stream));
     } catch (Exception x) {
       throw new RuntimeException(x);
     }

@@ -47,6 +47,18 @@ public interface SchemaContext {
   String getPostCreateScriptLocator(Connection connection);
 
   /**
+   * Whether the post-create script of an installed schema was run and has never succeeded, so the
+   * installer should run it again.
+   *
+   * @param connection a connection to the target database
+   * @return {@code false} unless an implementation records script outcomes
+   * @throws SQLException if the database cannot be queried
+   */
+  default boolean postCreateScriptFailed(Connection connection) throws SQLException {
+    return false;
+  }
+
+  /**
    * Returns the boolean representation mode to use when generating SQL for this schema.
    *
    * @return the boolean mode

@@ -9,6 +9,7 @@ import com.stano.schema.gensql.impl.common.SQLGeneratorFactory;
 import com.stano.schema.gensql.impl.common.SQLGeneratorOptions;
 import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.DatabaseType;
+import com.stano.schema.model.ForeignKeyMode;
 import com.stano.schema.model.Schema;
 import com.stano.schema.parser.SchemaParser;
 import java.io.ByteArrayInputStream;
@@ -253,6 +254,137 @@ abstract class MigrationContainerTestBase {
 
       assertEquals(1, count(connection, "top_view"), migration);
     }
+  }
+
+  @Test
+  @DisplayName("installs and migrates tables that share a name across schemas")
+  void migratesSameNamedTablesInTwoSchemas() throws Exception {
+    Schema v1 = twoSchemas("", "", "", "");
+    Schema v2 =
+        twoSchemas(
+            "<column name=\"note\" type=\"varchar\" length=\"20\"/>"
+                + "<column name=\"qty\" type=\"int\" required=\"true\" default=\"1\"/>",
+            "<index><column name=\"note\"/></index>",
+            "<view name=\"open_orders\">select id from sales.orders</view>",
+            "<schema name=\"audit\"><table name=\"orders\"><columns>"
+                + ID
+                + "</columns>"
+                + PRIMARY_KEY
+                + "</table></schema>");
+    try (Connection connection = newDatabase("two_schemas")) {
+      run(connection, install(v1));
+      String upgrade = migration(v1, v2);
+
+      run(connection, upgrade);
+      run(connection, upgrade);
+
+      execute(connection, "insert into orders (id) values (1)");
+      execute(connection, "insert into sales.orders (id) values (2)");
+      execute(connection, "insert into sales.line (id, order_id) values (1, 2)");
+      assertEquals(1, count(connection, "sales.open_orders"), upgrade);
+      assertEquals(0, count(connection, "audit.orders"), upgrade);
+      // The bare name in sales.line means sales.orders, which has no order 1.
+      assertThrows(
+          SQLException.class,
+          () -> execute(connection, "insert into sales.line (id, order_id) values (2, 1)"),
+          upgrade);
+
+      // Undoing it drops the index, columns and view from the schema they are in.
+      String downgrade = migration(v2, v1);
+      run(connection, downgrade);
+      run(connection, downgrade);
+      assertThrows(
+          SQLException.class,
+          () -> execute(connection, "select note from sales.orders"),
+          downgrade);
+    }
+  }
+
+  @Test
+  @DisplayName("enforces foreign keys by trigger between same-named tables in two schemas")
+  void installsTriggersForSameNamedTables() throws Exception {
+    Schema schema = twoSchemas("", "", "", "");
+    schema.setForeignKeyMode(ForeignKeyMode.TRIGGERS);
+    try (Connection connection = newDatabase("two_schemas_triggers")) {
+      run(connection, install(schema));
+      run(connection, install(schema));
+      execute(connection, "insert into sales.orders (id) values (1)");
+      execute(connection, "insert into sales.line (id, order_id) values (1, 1)");
+
+      assertThrows(
+          SQLException.class, () -> execute(connection, "delete from sales.orders where id = 1"));
+    }
+  }
+
+  @Test
+  @DisplayName("keeps trigger-enforced foreign keys up to date through migrations")
+  void migratesTriggerEnforcedForeignKeys() throws Exception {
+    String invoice = relatedTable("invoice", "account_id", "account");
+    String line = relatedTable("line", "invoice_id", "invoice").replace("enforce", "cascade");
+    Schema v1 = triggerSchema(plainTable("account"));
+    Schema v2 = triggerSchema(plainTable("account") + invoice + line);
+    Schema v3 = triggerSchema(plainTable("account") + invoice);
+    try (Connection connection = newDatabase("trigger_mode")) {
+      run(connection, install(v1));
+      String upgrade = migration(v1, v2);
+
+      run(connection, upgrade);
+      run(connection, upgrade);
+
+      assertEquals(0, foreignKeyCount(connection), upgrade);
+      execute(connection, "insert into account (id) values (1)");
+      execute(connection, "insert into invoice (id, account_id) values (1, 1)");
+      execute(connection, "insert into line (id, invoice_id) values (1, 1)");
+      assertThrows(
+          SQLException.class,
+          () -> execute(connection, "insert into invoice (id, account_id) values (2, 9)"),
+          upgrade);
+      assertThrows(
+          SQLException.class,
+          () -> execute(connection, "delete from account where id = 1"),
+          upgrade);
+
+      String downgrade = migration(v2, v3);
+      run(connection, downgrade);
+      run(connection, downgrade);
+
+      // The cascade into the dropped table is gone from the invoice delete trigger.
+      execute(connection, "delete from invoice where id = 1");
+      execute(connection, "delete from account where id = 1");
+      assertEquals(0, count(connection, "account"), downgrade);
+    }
+  }
+
+  private static Schema triggerSchema(String body) throws Exception {
+    Schema schema = parse(body);
+    schema.setForeignKeyMode(ForeignKeyMode.TRIGGERS);
+    return schema;
+  }
+
+  private static String plainTable(String name) {
+    return "<table name=\"" + name + "\"><columns>" + ID + "</columns>" + PRIMARY_KEY + "</table>";
+  }
+
+  protected static int foreignKeyCount(Connection connection) throws SQLException {
+    return count(
+        connection, "information_schema.table_constraints where constraint_type = 'FOREIGN KEY'");
+  }
+
+  private static Schema twoSchemas(String columns, String indexes, String view, String extraSchema)
+      throws Exception {
+    String orders =
+        "<table name=\"orders\"><columns>"
+            + ID
+            + "%s</columns>"
+            + "<keys><primary><column name=\"id\"/></primary>%s</keys></table>";
+    return parse(
+        orders.formatted("", "")
+            + "<schema name=\"sales\">"
+            + orders.formatted(columns, indexes)
+            + relatedTable("line", "order_id", "orders")
+            + view
+            + "</schema>"
+            + extraSchema);
   }
 
   private static String relatedTable(String name, String column, String parent) {

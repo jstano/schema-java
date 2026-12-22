@@ -4,8 +4,11 @@ import com.stano.schema.model.Aggregation;
 import com.stano.schema.model.AggregationColumn;
 import com.stano.schema.model.AggregationGroup;
 import com.stano.schema.model.AggregationType;
+import com.stano.schema.model.Table;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /** Dialect-neutral pieces shared by the PostgreSQL and SQL Server aggregation trigger SQL. */
 public final class AggregationSql {
@@ -13,13 +16,23 @@ public final class AggregationSql {
   private AggregationSql() {}
 
   /**
-   * Schema-qualifies an aggregation's destination table with {@code schemaName} when the XML names
-   * it bare; a name that already contains a {@code .} is used as written.
+   * Schema-qualifies an aggregation's destination table when the XML names it bare, with the schema
+   * the name resolves to from {@code source}; a name that already contains a {@code .} is used as
+   * written. {@code schemaMapping} turns the model's schema name into the dialect's.
    */
-  public static String destinationTableName(String schemaName, Aggregation aggregation) {
+  public static String destinationTableName(
+      Table source, Aggregation aggregation, UnaryOperator<String> schemaMapping) {
 
     String destination = aggregation.getDestinationTable();
-    return destination.contains(".") ? destination : schemaName + "." + destination;
+    if (destination.contains(".")) {
+      return destination;
+    }
+    String schemaName =
+        Optional.ofNullable(source.getSchema())
+            .flatMap(schema -> schema.getOptionalTable(destination, source.getSchemaName()))
+            .map(Table::getSchemaName)
+            .orElse(source.getSchemaName());
+    return schemaMapping.apply(schemaName) + "." + destination;
   }
 
   /**

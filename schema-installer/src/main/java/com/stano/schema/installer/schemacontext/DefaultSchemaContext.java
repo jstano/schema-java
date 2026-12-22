@@ -6,6 +6,7 @@ import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.ForeignKeyMode;
 import java.net.URL;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -195,6 +196,51 @@ public class DefaultSchemaContext implements SchemaContext {
   }
 
   /** Whether a log entry is for one of the temporary scripts {@code SchemaInstaller} installs. */
+  /**
+   * Judged from {@code databaseupgradelog}, which records the script under its file name. A script
+   * that never started leaves no row and is not reported.
+   */
+  @Override
+  public boolean postCreateScriptFailed(Connection connection) throws SQLException {
+    String locator = getPostCreateScriptLocator(connection);
+    if (locator == null
+        || !migrationServices.tableExists(connection, "databaseupgradelog")
+        || !migrationServices.columnExists(connection, "databaseupgradelog", "changelogname")) {
+      return false;
+    }
+
+    String scriptName = locator.substring(locator.lastIndexOf('/') + 1);
+    boolean failed = false;
+    boolean unfinished = false;
+
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            "select EndDateTime, Error from databaseupgradelog where ChangeLogName = ?")) {
+      statement.setString(1, scriptName);
+      try (ResultSet rs = statement.executeQuery()) {
+        while (rs.next()) {
+          boolean finished = rs.getTimestamp(1) != null;
+          boolean error = rs.getString(2) != null;
+          if (finished && !error) {
+            return false;
+          }
+          failed |= error;
+          unfinished |= !finished;
+        }
+      }
+    }
+
+    if (unfinished) {
+      throw new SchemaMigrationException(
+          new IllegalStateException(
+              "The post-create script has not finished (it is still running, or was interrupted)."
+                  + " See databaseupgradelog. If it is not running, delete its unfinished row, or"
+                  + " set EndDateTime and Error on it to run the script again."));
+    }
+
+    return failed;
+  }
+
   private static boolean isInstallScript(String changeLogName) {
     if (changeLogName == null) {
       return false;

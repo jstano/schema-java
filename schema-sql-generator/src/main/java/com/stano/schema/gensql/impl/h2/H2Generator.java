@@ -9,6 +9,9 @@ import com.stano.schema.gensql.impl.common.TableGenerator;
 import com.stano.schema.gensql.impl.common.ViewGenerator;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.Table;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 public class H2Generator extends SQLGenerator {
 
@@ -25,6 +28,24 @@ public class H2Generator extends SQLGenerator {
     this.relationGenerator = new H2RelationGenerator(this);
     this.indexGenerator = new H2IndexGenerator(this);
     this.viewGenerator = new H2ViewGenerator(this);
+  }
+
+  @Override
+  protected void outputHeader() {
+
+    List<String> schemaNames =
+        getReferencedSchemaNames().stream()
+            .filter(name -> name != null && !name.equalsIgnoreCase("public"))
+            .collect(Collectors.toCollection(() -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)))
+            .stream()
+            .toList();
+
+    for (String schemaName : schemaNames) {
+      sqlWriter.println("create schema if not exists " + schemaName + statementSeparator);
+    }
+    if (!schemaNames.isEmpty()) {
+      sqlWriter.println();
+    }
   }
 
   @Override

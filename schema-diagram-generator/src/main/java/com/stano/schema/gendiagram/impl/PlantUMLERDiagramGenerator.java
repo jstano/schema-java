@@ -52,7 +52,7 @@ public class PlantUMLERDiagramGenerator implements DiagramGenerator {
             .map(ColumnPair::getFromColumnName)
             .collect(Collectors.toSet());
 
-    writer.println("entity " + DiagramIdentifiers.of(table.getName()) + " {");
+    writer.println("entity " + DiagramIdentifiers.ofTable(schema, table.getQualifiedName()) + " {");
 
     boolean hasPk = table.getColumns().stream().anyMatch(c -> pkColumns.contains(c.getName()));
     boolean separatorWritten = false;
@@ -83,11 +83,11 @@ public class PlantUMLERDiagramGenerator implements DiagramGenerator {
               .map(ColumnPair::getFromColumnName)
               .collect(Collectors.joining(", "));
       writer.println(
-          DiagramIdentifiers.of(relation.getFromTableName())
+          DiagramIdentifiers.ofTable(schema, relation.getFromTableName())
               + " "
               + cardinality
               + " "
-              + DiagramIdentifiers.of(relation.getToTableName())
+              + DiagramIdentifiers.ofTable(schema, relation.getToTableName())
               + " : "
               + fromColumns);
     }

@@ -7,6 +7,7 @@ import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.Schema;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -253,6 +254,19 @@ public class GitSchemaDiffCli {
       throws IOException {
     try (var writer = new PrintWriter(outputPath.toFile())) {
       new GenMigration().generateMigrationSQL(databaseType, changeSet, newSchema, writer);
+    }
+    writeFlywayScriptConfig(outputPath);
+  }
+
+  /**
+   * Flyway replaces {@code ${...}} in a script unless told not to, and fails on one it has no value
+   * for. In a generated migration any such text is schema data, so turn replacement off for that
+   * script with a Flyway script configuration file beside it.
+   */
+  static void writeFlywayScriptConfig(Path script) throws IOException {
+    if (Files.readString(script).contains("${")) {
+      Files.writeString(
+          script.resolveSibling(script.getFileName() + ".conf"), "placeholderReplacement=false\n");
     }
   }
 

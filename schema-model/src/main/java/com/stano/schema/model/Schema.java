@@ -88,31 +88,46 @@ public class Schema {
   }
 
   /**
-   * Looks up a table by name.
-   *
-   * @param name the table name
-   * @return the matching table
-   * @throws IllegalStateException if no table with the given name exists
+   * The table a reference names. {@code schema.table} names that table exactly; a bare name means
+   * the table in {@code public}, or else the only table of that name in any schema.
    */
   public Table getTable(String name) {
-    Table table = tableMap.get(name);
-
-    if (table != null) {
-      return table;
-    }
-
-    throw new IllegalStateException(
-        String.format("Unable to locate a table with the name '%s'", name));
+    return getOptionalTable(name)
+        .orElseThrow(
+            () ->
+                new IllegalStateException(
+                    String.format("Unable to locate a table with the name '%s'", name)));
   }
 
-  /**
-   * Looks up a table by name without throwing if it does not exist.
-   *
-   * @param name the table name
-   * @return the matching table, or an empty {@code Optional} if none exists
-   */
   public Optional<Table> getOptionalTable(String name) {
-    return Optional.ofNullable(tableMap.get(name));
+    String schemaName = QualifiedName.schemaOf(name);
+    if (schemaName != null) {
+      return Optional.ofNullable(tableMap.get(name));
+    }
+
+    Table inPublic = tableMap.get("public." + name);
+    if (inPublic != null) {
+      return Optional.of(inPublic);
+    }
+
+    List<Table> matches =
+        tables.stream().filter(table -> table.getName().equalsIgnoreCase(name)).toList();
+    return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+  }
+
+  /** As {@link #getOptionalTable}, but a bare name means {@code fromSchema}'s table first. */
+  public Optional<Table> getOptionalTable(String name, String fromSchema) {
+    if (QualifiedName.schemaOf(name) == null) {
+      Table sibling = tableMap.get(mapKey(fromSchema, name));
+      if (sibling != null) {
+        return Optional.of(sibling);
+      }
+    }
+    return getOptionalTable(name);
+  }
+
+  private static String mapKey(String schemaName, String tableName) {
+    return (schemaName == null ? "public" : schemaName) + "." + tableName;
   }
 
   /** Returns all views defined in the schema, regardless of database type. */
@@ -135,14 +150,14 @@ public class Schema {
         .filter(view -> view.getDatabaseType() == databaseType)
         .forEach(
             view -> {
-              viewMap.put(view.getName().toLowerCase(), view);
+              viewMap.put(viewKey(view), view);
             });
 
     views.stream()
         .filter(view -> view.getDatabaseType() == null)
         .forEach(
             view -> {
-              String viewName = view.getName().toLowerCase();
+              String viewName = viewKey(view);
 
               if (!viewMap.containsKey(viewName)) {
                 viewMap.put(viewName, view);
@@ -151,7 +166,7 @@ public class Schema {
 
     return Collections.unmodifiableList(
         views.stream()
-            .map(view -> view.getName().toLowerCase())
+            .map(Schema::viewKey)
             .distinct()
             .map(viewMap::get)
             .filter(Objects::nonNull)
@@ -159,6 +174,10 @@ public class Schema {
   }
 
   /** Returns all enum types defined in the schema. */
+  private static String viewKey(View view) {
+    return view.getQualifiedName().toLowerCase();
+  }
+
   public Collection<EnumType> getEnumTypes() {
     return enumTypes.values();
   }
@@ -201,7 +220,7 @@ public class Schema {
    */
   public void addTable(Table table) {
     tables.add(table);
-    tableMap.put(table.getName(), table);
+    tableMap.put(mapKey(table.getSchemaName(), table.getName()), table);
   }
 
   /**
@@ -310,7 +329,7 @@ public class Schema {
 
     Map<String, String> seenTableNames = new HashMap<>();
     for (Table table : tables) {
-      String nameLower = table.getName().toLowerCase();
+      String nameLower = table.getQualifiedName().toLowerCase();
 
       if (seenTableNames.containsKey(nameLower)) {
         errors.add(
@@ -514,15 +533,33 @@ public class Schema {
    * whose target table does not exist is skipped, so {@link #validate()} can report it.
    */
   public void buildReverseRelations() {
+    resolveRelations();
+
     for (Table table : tables) {
-      if (!table.getRelations().isEmpty()) {
-        for (Relation relation : table.getRelations()) {
-          // A relation to a missing table has no parent to attach to; validate() reports it.
-          getOptionalTable(relation.getToTableName())
-              .ifPresent(
-                  parentTable ->
-                      parentTable.getReverseRelations().add(buildReverseRelation(relation)));
-        }
+      for (Relation relation : table.getRelations()) {
+        // A relation to a missing table has no parent to attach to; validate() reports it.
+        getOptionalTable(relation.getToTableName())
+            .ifPresent(
+                parentTable ->
+                    parentTable.getReverseRelations().add(buildReverseRelation(relation)));
+      }
+    }
+  }
+
+  /**
+   * Rewrites both ends of every relation to {@link Table#getQualifiedName()}, so that whatever
+   * reads a relation later doesn't need to know which schema a bare name was written in.
+   */
+  private void resolveRelations() {
+    for (Table table : tables) {
+      List<Relation> relations = table.getRelations();
+      for (int i = 0; i < relations.size(); i++) {
+        Relation relation = relations.get(i);
+        String toTableName =
+            getOptionalTable(relation.getToTableName(), table.getSchemaName())
+                .map(Table::getQualifiedName)
+                .orElse(relation.getToTableName());
+        relations.set(i, relation.between(table.getQualifiedName(), toTableName));
       }
     }
   }

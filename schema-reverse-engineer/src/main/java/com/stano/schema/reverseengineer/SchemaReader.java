@@ -533,9 +533,9 @@ public class SchemaReader {
   }
 
   /**
-   * Drops foreign keys whose referenced table lives in a different schema. The model resolves
-   * relation targets by table name within a single schema, so such a relation could not be resolved
-   * when the generated XML is parsed back; it is skipped with a warning instead.
+   * Drops foreign keys whose referenced table lives in a different schema. Only one schema is read,
+   * so the generated XML would not contain the referenced table and the relation could not be
+   * resolved when it is parsed back; it is skipped with a warning instead.
    */
   static List<ForeignKeyData> withoutCrossSchemaTargets(
       List<ForeignKeyData> foreignKeys, String dbSchema) {

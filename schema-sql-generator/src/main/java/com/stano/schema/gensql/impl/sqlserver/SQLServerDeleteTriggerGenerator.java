@@ -4,6 +4,7 @@ import com.stano.schema.gensql.impl.common.SQLGenerator;
 import com.stano.schema.model.Aggregation;
 import com.stano.schema.model.AggregationColumn;
 import com.stano.schema.model.AggregationGroup;
+import com.stano.schema.model.QualifiedName;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.RelationType;
 import com.stano.schema.model.Table;
@@ -111,7 +112,7 @@ class SQLServerDeleteTriggerGenerator extends SQLServerBaseTriggerGenerator {
                   + childTable
                   + " table.'");
           sqlWriter.println("      rollback transaction");
-          sqlWriter.println("      raiserror (@msg, 16, 1)");
+          sqlWriter.println("      raiserror ('%s', 16, 1, @msg)");
           sqlWriter.println("      return");
           sqlWriter.println("   end;");
           sqlWriter.println();
@@ -140,7 +141,7 @@ class SQLServerDeleteTriggerGenerator extends SQLServerBaseTriggerGenerator {
                   + childTable
                   + " table.'");
           sqlWriter.println("      rollback transaction");
-          sqlWriter.println("      raiserror (@msg, 16, 1)");
+          sqlWriter.println("      raiserror ('%s', 16, 1, @msg)");
           sqlWriter.println("      return");
           sqlWriter.println("   end;");
           sqlWriter.println();
@@ -239,7 +240,8 @@ class SQLServerDeleteTriggerGenerator extends SQLServerBaseTriggerGenerator {
     if (!table.getAggregations().isEmpty()) {
       Iterator aggregationIterator = table.getAggregations().iterator();
 
-      String sp_name = "usp_primeAggregates_" + table.getName();
+      String sp_name =
+          QualifiedName.of(table.getSchemaName(), "usp_primeAggregates_" + table.getName());
       sqlWriter.println();
       sqlWriter.println(
           "if exists (select * from sys.objects where object_id = Object_ID('"
@@ -262,7 +264,7 @@ class SQLServerDeleteTriggerGenerator extends SQLServerBaseTriggerGenerator {
 
   private String getAggregationPrimingSP(Aggregation aggregation, Table table) {
 
-    String forTableName = table.getName();
+    String forTableName = table.getQualifiedName();
     String destination = SQLServerAggregationSql.destinationTable(table, aggregation);
     StringBuilder s = new StringBuilder("  delete from ");
 

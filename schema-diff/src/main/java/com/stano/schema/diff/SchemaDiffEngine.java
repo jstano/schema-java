@@ -9,9 +9,11 @@ import com.stano.schema.diff.change.AddKeyChange;
 import com.stano.schema.diff.change.AddOtherSqlChange;
 import com.stano.schema.diff.change.AddProcedureChange;
 import com.stano.schema.diff.change.AddRelationChange;
+import com.stano.schema.diff.change.AddSchemaChange;
 import com.stano.schema.diff.change.AddTableChange;
 import com.stano.schema.diff.change.AddTriggerChange;
 import com.stano.schema.diff.change.AddViewChange;
+import com.stano.schema.diff.change.ChangeKeyCompressionChange;
 import com.stano.schema.diff.change.DropColumnChange;
 import com.stano.schema.diff.change.DropConstraintChange;
 import com.stano.schema.diff.change.DropEnumTypeChange;
@@ -39,6 +41,7 @@ import com.stano.schema.model.KeyType;
 import com.stano.schema.model.OtherSql;
 import com.stano.schema.model.OtherSqlOrder;
 import com.stano.schema.model.Procedure;
+import com.stano.schema.model.QualifiedName;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
@@ -46,13 +49,16 @@ import com.stano.schema.model.Trigger;
 import com.stano.schema.model.View;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Compares two {@link Schema} objects and produces an ordered {@link ChangeSet} describing the
@@ -115,11 +121,13 @@ public class SchemaDiffEngine {
     // Add phase: tables → columns → modify → keys → constraints → relations → functions →
     // procedures → views
     // Enum types and top-of-file other_sql go first - tables and columns may depend on them.
+    addSchemas(changeSet, oldSchema, newSchema);
     addEnumTypes(changeSet, oldSchema, newSchema);
     addOtherSql(changeSet, oldSchema, newSchema, OtherSqlOrder.TOP);
     addTables(changeSet, oldSchema, newSchema);
     addColumns(changeSet, oldSchema, newSchema);
     modifyColumns(changeSet, oldSchema, newSchema);
+    changeKeyCompression(changeSet, oldSchema, newSchema);
     addKeys(changeSet, oldSchema, newSchema);
     addConstraints(changeSet, oldSchema, newSchema);
     addRelations(changeSet, oldSchema, newSchema);
@@ -142,14 +150,14 @@ public class SchemaDiffEngine {
     Set<ViewKey> rebuild = viewsToRebuild(oldSchema, newSchema);
     // Dependents first: a view can't be dropped while another view still reads it.
     for (View view : byDepth(oldSchema.getViews(), rebuild, false)) {
-      changeSet.addChange(new DropViewChange(view.getName(), view.getDatabaseType()));
+      changeSet.addChange(new DropViewChange(view.getQualifiedName(), view.getDatabaseType()));
     }
   }
 
   private void dropRelations(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       // A dropped table loses all its relations first: otherwise dropping the table it references
       // fails whenever that one happens to be dropped before it.
       List<Relation> keptRelations = newTable == null ? List.of() : newTable.getRelations();
@@ -170,7 +178,7 @@ public class SchemaDiffEngine {
   private void dropKeys(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       if (newTable == null) {
         continue;
       }
@@ -186,7 +194,8 @@ public class SchemaDiffEngine {
         }
         if (!keyExistsIn(oldKey, newTable.getKeys())
             && !keyExistsIn(oldKey, newTable.getIndexes())) {
-          changeSet.addChange(new DropKeyChange(oldTable.getName(), oldKey, uniqueOrdinal));
+          changeSet.addChange(
+              new DropKeyChange(oldTable.getQualifiedName(), oldKey, uniqueOrdinal));
         }
       }
 
@@ -197,7 +206,7 @@ public class SchemaDiffEngine {
         }
         if (!keyExistsIn(oldKey, newTable.getKeys())
             && !keyExistsIn(oldKey, newTable.getIndexes())) {
-          changeSet.addChange(new DropKeyChange(oldTable.getName(), oldKey, indexOrdinal));
+          changeSet.addChange(new DropKeyChange(oldTable.getQualifiedName(), oldKey, indexOrdinal));
         }
       }
     }
@@ -206,7 +215,7 @@ public class SchemaDiffEngine {
   private void dropConstraints(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       if (newTable == null) {
         continue;
       }
@@ -214,7 +223,9 @@ public class SchemaDiffEngine {
         if (!containsConstraint(newTable.getConstraints(), oldConstraint)) {
           changeSet.addChange(
               new DropConstraintChange(
-                  oldTable.getName(), oldConstraint.getName(), oldConstraint.getDatabaseType()));
+                  oldTable.getQualifiedName(),
+                  oldConstraint.getName(),
+                  oldConstraint.getDatabaseType()));
         }
       }
     }
@@ -223,7 +234,7 @@ public class SchemaDiffEngine {
   private void dropColumns(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       if (newTable == null) {
         continue;
       }
@@ -239,7 +250,7 @@ public class SchemaDiffEngine {
             }
           }
           changeSet.addChange(
-              new DropColumnChange(oldTable.getName(), oldColumn.getName(), candidates));
+              new DropColumnChange(oldTable.getQualifiedName(), oldColumn.getName(), candidates));
         }
       }
     }
@@ -248,16 +259,39 @@ public class SchemaDiffEngine {
   private void dropTables(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      if (!newTablesByName.containsKey(oldTable.getName())) {
-        changeSet.addChange(new DropTableChange(oldTable.getName()));
+      if (!newTablesByName.containsKey(oldTable.getQualifiedName())) {
+        changeSet.addChange(new DropTableChange(oldTable.getQualifiedName()));
       }
     }
+  }
+
+  private void addSchemas(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
+    Set<String> existing = schemaNames(oldSchema);
+    for (String schemaName : schemaNames(newSchema)) {
+      if (!existing.contains(schemaName)) {
+        changeSet.addChange(new AddSchemaChange(schemaName));
+      }
+    }
+  }
+
+  /** The non-default SQL schemas the model puts anything in. */
+  private static Set<String> schemaNames(Schema schema) {
+    Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    Stream.of(
+            schema.getTables().stream().map(Table::getSchemaName),
+            schema.getViews().stream().map(View::getSchemaName),
+            schema.getFunctions().stream().map(Function::getSchemaName),
+            schema.getProcedures().stream().map(Procedure::getSchemaName))
+        .flatMap(stream -> stream)
+        .filter(name -> name != null && !name.equalsIgnoreCase("public"))
+        .forEach(names::add);
+    return names;
   }
 
   private void addTables(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      if (!oldTablesByName.containsKey(newTable.getName())) {
+      if (!oldTablesByName.containsKey(newTable.getQualifiedName())) {
         changeSet.addChange(new AddTableChange(newTable));
       }
     }
@@ -266,14 +300,14 @@ public class SchemaDiffEngine {
   private void addColumns(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       if (oldTable == null) {
         continue; // AddTableChange creates the table with all its columns
       }
       Map<String, Column> oldColumnsByName = indexColumnsByName(oldTable);
       for (Column newColumn : newTable.getColumns()) {
         if (!oldColumnsByName.containsKey(newColumn.getName())) {
-          changeSet.addChange(new AddColumnChange(newTable.getName(), newColumn));
+          changeSet.addChange(new AddColumnChange(newTable.getQualifiedName(), newColumn));
         }
       }
     }
@@ -282,7 +316,7 @@ public class SchemaDiffEngine {
   private void modifyColumns(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       if (oldTable == null) {
         continue;
       }
@@ -290,7 +324,34 @@ public class SchemaDiffEngine {
       for (Column newColumn : newTable.getColumns()) {
         Column oldColumn = oldColumnsByName.get(newColumn.getName());
         if (oldColumn != null && !columnsEqual(oldColumn, newColumn)) {
-          changeSet.addChange(new ModifyColumnChange(newTable.getName(), oldColumn, newColumn));
+          changeSet.addChange(
+              new ModifyColumnChange(newTable.getQualifiedName(), oldColumn, newColumn));
+        }
+      }
+    }
+  }
+
+  private void changeKeyCompression(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
+    Map<String, Table> newTablesByName = indexTablesByName(newSchema);
+    for (Table oldTable : oldSchema.getTables()) {
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
+      if (newTable == null) {
+        continue;
+      }
+      // Numbered from the old table: that is what the existing object was named from.
+      for (List<Key> oldKeys : List.of(oldTable.getKeys(), oldTable.getIndexes())) {
+        Map<KeyType, Integer> ordinals = new EnumMap<>(KeyType.class);
+        for (Key oldKey : oldKeys) {
+          int ordinal = ordinals.merge(oldKey.getType(), 1, Integer::sum);
+          Stream.concat(newTable.getKeys().stream(), newTable.getIndexes().stream())
+              .filter(newKey -> keysEqual(oldKey, newKey))
+              .findFirst()
+              .filter(newKey -> newKey.isCompress() != oldKey.isCompress())
+              .ifPresent(
+                  newKey ->
+                      changeSet.addChange(
+                          new ChangeKeyCompressionChange(
+                              newTable.getQualifiedName(), newKey, ordinal)));
         }
       }
     }
@@ -299,7 +360,7 @@ public class SchemaDiffEngine {
   private void addKeys(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       if (oldTable == null) {
         // Primary and unique keys are part of AddTableChange; only the indexes are separate.
         int indexOrdinal = 0;
@@ -307,7 +368,7 @@ public class SchemaDiffEngine {
           if (newKey.getType() == KeyType.INDEX) {
             indexOrdinal++;
           }
-          changeSet.addChange(new AddKeyChange(newTable.getName(), newKey, indexOrdinal));
+          changeSet.addChange(new AddKeyChange(newTable.getQualifiedName(), newKey, indexOrdinal));
         }
         continue;
       }
@@ -321,7 +382,7 @@ public class SchemaDiffEngine {
         }
         if (!keyExistsIn(newKey, oldTable.getKeys())
             && !keyExistsIn(newKey, oldTable.getIndexes())) {
-          changeSet.addChange(new AddKeyChange(newTable.getName(), newKey, uniqueOrdinal));
+          changeSet.addChange(new AddKeyChange(newTable.getQualifiedName(), newKey, uniqueOrdinal));
         }
       }
 
@@ -332,7 +393,7 @@ public class SchemaDiffEngine {
         }
         if (!keyExistsIn(newKey, oldTable.getKeys())
             && !keyExistsIn(newKey, oldTable.getIndexes())) {
-          changeSet.addChange(new AddKeyChange(newTable.getName(), newKey, indexOrdinal));
+          changeSet.addChange(new AddKeyChange(newTable.getQualifiedName(), newKey, indexOrdinal));
         }
       }
     }
@@ -341,13 +402,13 @@ public class SchemaDiffEngine {
   private void addConstraints(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       if (oldTable == null) {
         continue; // constraints are part of AddTableChange
       }
       for (Constraint newConstraint : newTable.getConstraints()) {
         if (!containsConstraint(oldTable.getConstraints(), newConstraint)) {
-          changeSet.addChange(new AddConstraintChange(newTable.getName(), newConstraint));
+          changeSet.addChange(new AddConstraintChange(newTable.getQualifiedName(), newConstraint));
         }
       }
     }
@@ -356,7 +417,7 @@ public class SchemaDiffEngine {
   private void addRelations(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
 
       // A brand-new table (no oldTable) still needs its relations emitted - AddTableChange
       // doesn't include them - so compare against an empty list rather than skipping the table.
@@ -385,7 +446,7 @@ public class SchemaDiffEngine {
   /** A view's identity: one name may have a separate definition per database type. */
   private record ViewKey(String name, DatabaseType databaseType) {
     static ViewKey of(View view) {
-      return new ViewKey(view.getName().toLowerCase(Locale.ROOT), view.getDatabaseType());
+      return new ViewKey(view.getQualifiedName().toLowerCase(Locale.ROOT), view.getDatabaseType());
     }
   }
 
@@ -421,7 +482,7 @@ public class SchemaDiffEngine {
               sql != null
                   && !other.name().equals(changed.name())
                   && sameDialect(other.databaseType(), changed.databaseType())
-                  && mentions(sql, changed.name());
+                  && mentions(sql, QualifiedName.nameOf(changed.name()));
           if (sameObject || reads) {
             rebuild.add(other);
           }
@@ -443,13 +504,13 @@ public class SchemaDiffEngine {
 
   /** The length of the longest chain of views that {@code view} reads. Cycles are cut. */
   private int viewDepth(View view, List<View> views, Set<String> seen) {
-    String name = view.getName().toLowerCase(Locale.ROOT);
+    String name = view.getQualifiedName().toLowerCase(Locale.ROOT);
     if (!seen.add(name)) {
       return 0;
     }
     int depth = 0;
     for (View other : views) {
-      if (!other.getName().equalsIgnoreCase(name)
+      if (!other.getQualifiedName().equalsIgnoreCase(name)
           && sameDialect(view.getDatabaseType(), other.getDatabaseType())
           && mentions(view.getSql(), other.getName())) {
         depth = Math.max(depth, 1 + viewDepth(other, views, seen));
@@ -488,7 +549,9 @@ public class SchemaDiffEngine {
     for (Function old : oldSchema.getFunctions()) {
       Function nw = newByKey.get(functionKey(old));
       if (nw == null || !java.util.Objects.equals(old.getSql(), nw.getSql())) {
-        changeSet.addChange(new DropFunctionChange(old.getName(), old.getDatabaseType()));
+        changeSet.addChange(
+            new DropFunctionChange(
+                QualifiedName.of(old.getSchemaName(), old.getName()), old.getDatabaseType()));
       }
     }
   }
@@ -510,7 +573,9 @@ public class SchemaDiffEngine {
     for (Procedure old : oldSchema.getProcedures()) {
       Procedure nw = newByKey.get(procedureKey(old));
       if (nw == null || !java.util.Objects.equals(old.getSql(), nw.getSql())) {
-        changeSet.addChange(new DropProcedureChange(old.getName(), old.getDatabaseType()));
+        changeSet.addChange(
+            new DropProcedureChange(
+                QualifiedName.of(old.getSchemaName(), old.getName()), old.getDatabaseType()));
       }
     }
   }
@@ -606,11 +671,11 @@ public class SchemaDiffEngine {
   private void addTriggers(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       List<Trigger> oldTriggers = oldTable == null ? List.of() : oldTable.getTriggers();
       for (Trigger trigger : newTable.getTriggers()) {
         if (!containsTrigger(oldTriggers, trigger)) {
-          changeSet.addChange(new AddTriggerChange(newTable.getName(), trigger));
+          changeSet.addChange(new AddTriggerChange(newTable.getQualifiedName(), trigger));
         }
       }
     }
@@ -619,13 +684,13 @@ public class SchemaDiffEngine {
   private void dropTriggers(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       if (newTable == null) {
         continue;
       }
       for (Trigger trigger : oldTable.getTriggers()) {
         if (!containsTrigger(newTable.getTriggers(), trigger)) {
-          changeSet.addChange(new DropTriggerChange(oldTable.getName(), trigger));
+          changeSet.addChange(new DropTriggerChange(oldTable.getQualifiedName(), trigger));
         }
       }
     }
@@ -644,11 +709,11 @@ public class SchemaDiffEngine {
   private void addInitialData(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> oldTablesByName = indexTablesByName(oldSchema);
     for (Table newTable : newSchema.getTables()) {
-      Table oldTable = oldTablesByName.get(newTable.getName());
+      Table oldTable = oldTablesByName.get(newTable.getQualifiedName());
       List<InitialData> oldData = oldTable == null ? List.of() : oldTable.getInitialData();
       for (InitialData data : newTable.getInitialData()) {
         if (!containsInitialData(oldData, data)) {
-          changeSet.addChange(new AddInitialDataChange(newTable.getName(), data));
+          changeSet.addChange(new AddInitialDataChange(newTable.getQualifiedName(), data));
         }
       }
     }
@@ -657,13 +722,13 @@ public class SchemaDiffEngine {
   private void dropInitialData(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
-      Table newTable = newTablesByName.get(oldTable.getName());
+      Table newTable = newTablesByName.get(oldTable.getQualifiedName());
       if (newTable == null) {
         continue;
       }
       for (InitialData data : oldTable.getInitialData()) {
         if (!containsInitialData(newTable.getInitialData(), data)) {
-          changeSet.addChange(new DropInitialDataChange(oldTable.getName(), data));
+          changeSet.addChange(new DropInitialDataChange(oldTable.getQualifiedName(), data));
         }
       }
     }
@@ -684,7 +749,7 @@ public class SchemaDiffEngine {
   private Map<String, Table> indexTablesByName(Schema schema) {
     Map<String, Table> map = new HashMap<>();
     for (Table table : schema.getTables()) {
-      map.put(table.getName(), table);
+      map.put(table.getQualifiedName(), table);
     }
     return map;
   }
@@ -795,10 +860,10 @@ public class SchemaDiffEngine {
   }
 
   private String functionKey(Function f) {
-    return f.getName() + ":" + f.getDatabaseType();
+    return QualifiedName.of(f.getSchemaName(), f.getName()) + ":" + f.getDatabaseType();
   }
 
   private String procedureKey(Procedure p) {
-    return p.getName() + ":" + p.getDatabaseType();
+    return QualifiedName.of(p.getSchemaName(), p.getName()) + ":" + p.getDatabaseType();
   }
 }

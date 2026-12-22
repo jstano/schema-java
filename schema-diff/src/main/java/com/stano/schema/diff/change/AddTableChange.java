@@ -28,6 +28,6 @@ public final class AddTableChange implements SchemaChange {
 
   /** Returns the name of the new table. */
   public String getTableName() {
-    return table.getName();
+    return table.getQualifiedName();
   }
 }

@@ -199,7 +199,7 @@ class H2MigrationGeneratorTest {
   }
 
   @Test
-  @DisplayName("generates DROP FUNCTION IF EXISTS for drop-function change")
+  @DisplayName("drops a function as an H2 alias")
   void generatesDropFunction() {
     ChangeSet changeSet = new ChangeSet();
     changeSet.addChange(new DropFunctionChange("fn_greet", DatabaseType.H2));
@@ -210,7 +210,7 @@ class H2MigrationGeneratorTest {
     H2MigrationGenerator gen = new H2MigrationGenerator(opts);
     gen.generate();
 
-    assertTrue(sw.toString().contains("DROP FUNCTION IF EXISTS fn_greet"));
+    assertTrue(sw.toString().contains("DROP ALIAS IF EXISTS fn_greet"));
   }
 
   @Test
@@ -231,7 +231,7 @@ class H2MigrationGeneratorTest {
   }
 
   @Test
-  @DisplayName("generates DROP PROCEDURE IF EXISTS for drop-procedure change")
+  @DisplayName("drops a procedure as an H2 alias")
   void generatesDropProcedure() {
     ChangeSet changeSet = new ChangeSet();
     changeSet.addChange(new DropProcedureChange("sp_audit", DatabaseType.H2));
@@ -242,7 +242,7 @@ class H2MigrationGeneratorTest {
     H2MigrationGenerator gen = new H2MigrationGenerator(opts);
     gen.generate();
 
-    assertTrue(sw.toString().contains("DROP PROCEDURE IF EXISTS sp_audit"));
+    assertTrue(sw.toString().contains("DROP ALIAS IF EXISTS sp_audit"));
   }
 
   @Test

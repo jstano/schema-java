@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.stano.schema.installer.schemacontext.DefaultSchemaContext;
+import com.stano.schema.installer.schemacontext.SchemaContext;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,11 +39,57 @@ class LiquibaseSchemaInstallerContainerTest {
     URL fixed = schema("fixed", TABLE);
 
     try (Connection connection = connect()) {
+      execute(connection, "create database post_create");
+    }
+
+    String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/post_create");
+    try (Connection connection =
+        DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword())) {
       assertThrows(LiquibaseRuntimeException.class, () -> install(connection, broken));
 
       install(connection, fixed);
 
       assertEquals(1, tableCount(connection, "account"));
+    }
+  }
+
+  @Test
+  @DisplayName("runs a failed post-create script again, without installing the schema again")
+  void retriesAFailedPostCreateScript() throws Exception {
+    SchemaContext context =
+        new DefaultSchemaContext(schema("seeded", TABLE.replace("account", "seeded"))) {
+          @Override
+          public String getPostCreateScriptLocator(Connection connection) {
+            return "post-create.sql";
+          }
+        };
+
+    try (Connection connection = connect()) {
+      execute(connection, "drop table if exists databaseupgradelog, databasechangelog");
+
+      assertThrows(
+          LiquibaseRuntimeException.class,
+          () -> new LiquibaseSchemaInstaller().installSchema(connection, context));
+      assertThrows(
+          LiquibaseRuntimeException.class,
+          () -> new LiquibaseSchemaInstaller().installSchema(connection, context));
+
+      execute(connection, "create table seed_source (id int)");
+      execute(connection, "insert into seed_source values (1)");
+      new LiquibaseSchemaInstaller().installSchema(connection, context);
+      new LiquibaseSchemaInstaller().installSchema(connection, context);
+
+      try (Statement statement = connection.createStatement();
+          ResultSet rs = statement.executeQuery("select count(*) from seeded")) {
+        rs.next();
+        assertEquals(1, rs.getInt(1));
+      }
+    }
+  }
+
+  private void execute(Connection connection, String sql) throws SQLException {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute(sql);
     }
   }
 

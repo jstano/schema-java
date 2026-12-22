@@ -427,7 +427,7 @@ class SchemaParserTest {
 
     assertEquals(kbiTable.getRelations().get(1).getFromTableName(), "KBI");
     assertEquals(kbiTable.getRelations().get(1).getFromColumnName(), "UnitID");
-    assertEquals(kbiTable.getRelations().get(1).getToTableName(), "Unit");
+    assertEquals(kbiTable.getRelations().get(1).getToTableName(), "test.Unit");
     assertEquals(kbiTable.getRelations().get(1).getToColumnName(), "ID");
     assertEquals(kbiTable.getRelations().get(1).getType(), RelationType.SETNULL);
 

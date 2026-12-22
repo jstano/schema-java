@@ -30,9 +30,8 @@ final class SQLServerAggregationSql {
   /** The schema-qualified destination, mapping the {@code public} schema to {@code dbo}. */
   static String destinationTable(Table table, Aggregation aggregation) {
 
-    String schemaName =
-        table.getSchemaName().equalsIgnoreCase("public") ? "dbo" : table.getSchemaName();
-    return destinationTableName(schemaName, aggregation);
+    return destinationTableName(
+        table, aggregation, name -> name.equalsIgnoreCase("public") ? "dbo" : name);
   }
 
   /** The date bucket of the aggregation's date column, as a {@code date}. */

@@ -12,6 +12,7 @@ import com.stano.schema.model.AggregationGroup;
 import com.stano.schema.model.Table;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -60,7 +61,7 @@ final class PostgreSQLAggregationSql {
   /** Statement adding the contribution of {@code new} to the destination (insert or increment). */
   private static String addNewStatement(Table table, Aggregation aggregation) {
 
-    String destination = destinationTableName(table.getSchemaName(), aggregation);
+    String destination = destinationTableName(table, aggregation, UnaryOperator.identity());
     String timestamp = aggregation.getTimeStampColumn();
     String date = aggregation.getDateColumn();
 
@@ -104,7 +105,7 @@ final class PostgreSQLAggregationSql {
    */
   private static String subtractStatement(Table table, Aggregation aggregation, String record) {
 
-    String destination = destinationTableName(table.getSchemaName(), aggregation);
+    String destination = destinationTableName(table, aggregation, UnaryOperator.identity());
 
     List<String> setItems = new ArrayList<>();
     for (AggregationColumn column : aggregation.getAggregationColumns()) {

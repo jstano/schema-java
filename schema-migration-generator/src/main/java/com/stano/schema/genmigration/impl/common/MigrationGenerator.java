@@ -10,9 +10,11 @@ import com.stano.schema.diff.change.AddKeyChange;
 import com.stano.schema.diff.change.AddOtherSqlChange;
 import com.stano.schema.diff.change.AddProcedureChange;
 import com.stano.schema.diff.change.AddRelationChange;
+import com.stano.schema.diff.change.AddSchemaChange;
 import com.stano.schema.diff.change.AddTableChange;
 import com.stano.schema.diff.change.AddTriggerChange;
 import com.stano.schema.diff.change.AddViewChange;
+import com.stano.schema.diff.change.ChangeKeyCompressionChange;
 import com.stano.schema.diff.change.DropColumnChange;
 import com.stano.schema.diff.change.DropConstraintChange;
 import com.stano.schema.diff.change.DropEnumTypeChange;
@@ -42,6 +44,7 @@ import com.stano.schema.model.EnumValue;
 import com.stano.schema.model.ForeignKeyMode;
 import com.stano.schema.model.InitialData;
 import com.stano.schema.model.OtherSql;
+import com.stano.schema.model.OtherSqlOrder;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
@@ -49,7 +52,7 @@ import com.stano.schema.model.View;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -95,12 +98,18 @@ public abstract class MigrationGenerator {
         if (inColumnModifications && !modifiesColumn) {
           afterColumnModifications();
         }
+        // Bottom other_sql follows the triggers, as in a fresh install.
+        if (change instanceof AddOtherSqlChange other
+            && other.getOtherSql().getOrder() == OtherSqlOrder.BOTTOM) {
+          regenerateTriggers();
+        }
         generateChange(change);
         inColumnModifications = modifiesColumn;
       }
       if (inColumnModifications) {
         afterColumnModifications();
       }
+      regenerateTriggers();
     } finally {
       writer.flush();
     }
@@ -114,7 +123,9 @@ public abstract class MigrationGenerator {
   protected void afterColumnModifications() {}
 
   private void generateChange(SchemaChange change) {
-    if (change instanceof AddTableChange c) {
+    if (change instanceof AddSchemaChange c) {
+      generateAddSchema(c);
+    } else if (change instanceof AddTableChange c) {
       generateAddTable(c);
     } else if (change instanceof DropTableChange c) {
       generateDropTable(c);
@@ -146,6 +157,8 @@ public abstract class MigrationGenerator {
       generateAddKey(c);
     } else if (change instanceof DropKeyChange c) {
       generateDropKey(c);
+    } else if (change instanceof ChangeKeyCompressionChange c) {
+      generateChangeKeyCompression(c);
     } else if (change instanceof AddConstraintChange c) {
       if (appliesToThisDialect(c.getConstraint().getDatabaseType())) {
         generateAddConstraint(c);
@@ -156,10 +169,17 @@ public abstract class MigrationGenerator {
       }
     } else if (change instanceof AddRelationChange c) {
       // DONOTHING relations have no foreign key constraint to add (or, below, to drop).
-      if (c.getRelation().createsForeignKeyConstraint()) {
+      if (foreignKeyMode() == ForeignKeyMode.TRIGGERS) {
+        queueTriggers(c.getRelation());
+      } else if (usesForeignKeyConstraints() && c.getRelation().createsForeignKeyConstraint()) {
         generateAddRelation(c);
       }
     } else if (change instanceof DropRelationChange c) {
+      if (foreignKeyMode() == ForeignKeyMode.TRIGGERS) {
+        queueTriggers(c.getRelation());
+      }
+      // In every mode: the drop is guarded, and removes a constraint added by hand or by an earlier
+      // version of this generator.
       if (c.getRelation().createsForeignKeyConstraint()) {
         generateDropRelation(c);
       }
@@ -195,11 +215,11 @@ public abstract class MigrationGenerator {
       }
     } else if (change instanceof AddTriggerChange c) {
       if (appliesToThisDialect(c.getTrigger().getDatabaseType())) {
-        regenerateTriggers(c.getTableName());
+        triggerTables.add(c.getTableName());
       }
     } else if (change instanceof DropTriggerChange c) {
       if (appliesToThisDialect(c.getTrigger().getDatabaseType())) {
-        regenerateTriggers(c.getTableName());
+        triggerTables.add(c.getTableName());
       }
     } else if (change instanceof AddInitialDataChange c) {
       if (appliesToThisDialect(c.getInitialData().getDatabaseType())) {
@@ -249,16 +269,33 @@ public abstract class MigrationGenerator {
     w.println();
   }
 
-  private final Set<String> triggersRegenerated = new HashSet<>();
+  private ForeignKeyMode foreignKeyMode() {
+    Schema schema = options.getSchema();
+    return schema == null ? ForeignKeyMode.RELATIONS : schema.getForeignKeyMode();
+  }
 
-  /**
-   * Regenerates the full trigger set of a table with the dialect's own trigger generator, which
-   * emits idempotent SQL (create-or-replace or drop-then-create). Done once per table per run, even
-   * if several of its triggers changed.
-   */
+  /** Whether relations are foreign key constraints in the database, as a fresh install has them. */
+  protected final boolean usesForeignKeyConstraints() {
+    return foreignKeyMode() == ForeignKeyMode.RELATIONS;
+  }
+
+  /** A relation's insert/update trigger is on its child table, the delete trigger on its parent. */
+  private void queueTriggers(Relation relation) {
+    triggerTables.add(relation.getFromTableName());
+    triggerTables.add(relation.getToTableName());
+  }
+
+  /** Tables whose triggers are to be rebuilt, once everything they refer to has been migrated. */
+  private final Set<String> triggerTables = new LinkedHashSet<>();
+
+  private void regenerateTriggers() {
+    triggerTables.forEach(this::regenerateTriggers);
+    triggerTables.clear();
+  }
+
   private void regenerateTriggers(String tableName) {
     Schema schema = options.getSchema();
-    if (schema == null || !triggersRegenerated.add(tableName.toLowerCase())) {
+    if (schema == null) {
       return;
     }
     Table table = schema.getOptionalTable(tableName).orElse(null);
@@ -287,6 +324,13 @@ public abstract class MigrationGenerator {
    * Generates the SQL to create a new enum type. The default does nothing: only PostgreSQL has a
    * native enum type.
    */
+  /** Only SQL Server has index compression, so elsewhere there is nothing to do. */
+  protected void generateChangeKeyCompression(ChangeKeyCompressionChange change) {}
+
+  protected void generateAddSchema(AddSchemaChange change) {
+    writeStatement("CREATE SCHEMA IF NOT EXISTS " + change.getSchemaName());
+  }
+
   protected void generateAddEnumType(AddEnumTypeChange change) {}
 
   /** Values (compared by stored code) in the new enum type that the old one did not have. */
@@ -332,15 +376,9 @@ public abstract class MigrationGenerator {
             .anyMatch(
                 other ->
                     other.getDatabaseType() == options.getDatabaseType()
-                        && other.getName().equalsIgnoreCase(view.getName()));
+                        && other.getQualifiedName().equalsIgnoreCase(view.getQualifiedName()));
   }
 
-  /**
-   * Returns whether an object restricted to {@code objectDatabaseType} applies to the dialect this
-   * generator produces SQL for - {@code true} if {@code objectDatabaseType} is {@code null} (the
-   * object applies to every dialect) or matches {@link
-   * MigrationGeneratorOptions#getDatabaseType()}.
-   */
   private boolean appliesToThisDialect(DatabaseType objectDatabaseType) {
     return objectDatabaseType == null || objectDatabaseType == options.getDatabaseType();
   }

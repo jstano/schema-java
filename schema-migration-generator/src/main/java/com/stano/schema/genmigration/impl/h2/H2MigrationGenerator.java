@@ -29,6 +29,7 @@ import com.stano.schema.model.ColumnPair;
 import com.stano.schema.model.ColumnType;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.Naming;
+import com.stano.schema.model.QualifiedName;
 import java.io.PrintWriter;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -279,7 +280,9 @@ public class H2MigrationGenerator extends MigrationGenerator {
       case INDEX:
         w.println(
             "DROP INDEX IF EXISTS "
-                + Naming.indexName(DatabaseType.H2, change.getTableName(), change.getOrdinal()));
+                + QualifiedName.of(
+                    QualifiedName.schemaOf(change.getTableName()),
+                    Naming.indexName(DatabaseType.H2, change.getTableName(), change.getOrdinal())));
         break;
     }
     w.print(options.getStatementSeparator());
@@ -361,6 +364,12 @@ public class H2MigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
+    w.println(
+        "DROP ALIAS IF EXISTS "
+            + QualifiedName.of(
+                change.getFunction().getSchemaName(), change.getFunction().getName()));
+    w.print(options.getStatementSeparator());
+    w.println();
     w.println(change.getFunction().getSql());
     w.print(options.getStatementSeparator());
     w.println();
@@ -372,7 +381,7 @@ public class H2MigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
-    w.println("DROP FUNCTION IF EXISTS " + change.getFunctionName());
+    w.println("DROP ALIAS IF EXISTS " + change.getFunctionName());
     w.print(options.getStatementSeparator());
     w.println();
   }
@@ -383,6 +392,12 @@ public class H2MigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
+    w.println(
+        "DROP ALIAS IF EXISTS "
+            + QualifiedName.of(
+                change.getProcedure().getSchemaName(), change.getProcedure().getName()));
+    w.print(options.getStatementSeparator());
+    w.println();
     w.println(change.getProcedure().getSql());
     w.print(options.getStatementSeparator());
     w.println();
@@ -394,7 +409,7 @@ public class H2MigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
-    w.println("DROP PROCEDURE IF EXISTS " + change.getProcedureName());
+    w.println("DROP ALIAS IF EXISTS " + change.getProcedureName());
     w.print(options.getStatementSeparator());
     w.println();
   }
@@ -402,7 +417,11 @@ public class H2MigrationGenerator extends MigrationGenerator {
   @Override
   protected void generateAddView(AddViewChange change) {
     PrintWriter w = options.getWriter();
-    w.println("CREATE VIEW " + change.getView().getName() + " AS " + change.getView().getSql());
+    w.println(
+        "CREATE OR REPLACE VIEW "
+            + change.getView().getQualifiedName()
+            + " AS "
+            + change.getView().getSql());
     w.print(options.getStatementSeparator());
     w.println();
   }

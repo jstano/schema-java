@@ -12,6 +12,8 @@ import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -145,5 +147,111 @@ class SQLServerMigrationContainerTest extends MigrationContainerTestBase {
         + "</sql></"
         + kind
         + ">";
+  }
+
+  @Test
+  @DisplayName("adds views, functions and procedures with a migration that can be run twice")
+  void addsRoutinesRerunnably() throws Exception {
+    Schema v1 = parse("");
+    Schema v2 =
+        parse(
+            "<view name=\"one\">select 1 as x</view>"
+                + routine(
+                    "function",
+                    "scalar_fn",
+                    "create function dbo.scalar_fn() returns int as begin return 1 end")
+                + routine("procedure", "proc_one", "create procedure dbo.proc_one as select 1"));
+    try (Connection connection = newDatabase("add_routines")) {
+      String migration = migration(v1, v2);
+
+      run(connection, migration);
+      run(connection, migration);
+
+      assertEquals(1, count(connection, "one"), migration);
+    }
+  }
+
+  @Test
+  @DisplayName("changes only the compression of an index")
+  void changesKeyCompression() throws Exception {
+    Schema v1 = parse(compressible(false));
+    Schema v2 = parse(compressible(true));
+    String compressed =
+        "sys.partitions where object_id = object_id('p') and data_compression_desc = 'PAGE'";
+    try (Connection connection = newDatabase("compression")) {
+      run(connection, install(v1));
+      String migration = migration(v1, v2);
+
+      run(connection, migration);
+      run(connection, migration);
+
+      assertEquals(1, count(connection, compressed), migration);
+      run(connection, migration(v2, v1));
+      assertEquals(0, count(connection, compressed));
+    }
+  }
+
+  private static String compressible(boolean compress) {
+    return "<table name=\"p\"><columns><column name=\"id\" type=\"int\" required=\"true\"/>"
+        + "<column name=\"a\" type=\"int\"/></columns><keys><index compress=\""
+        + compress
+        + "\"><column name=\"a\"/></index></keys></table>";
+  }
+
+  @ParameterizedTest
+  @EnumSource(ForeignKeyMode.class)
+  @DisplayName("retypes a foreign key column outside the default schema")
+  void retypesForeignKeyColumnInAnotherSchema(ForeignKeyMode mode) throws Exception {
+    Schema v1 = parse(keyed("int"));
+    Schema v2 = parse(keyed("long"));
+    v1.setForeignKeyMode(mode);
+    v2.setForeignKeyMode(mode);
+    try (Connection connection = newDatabase("retype_" + mode.name().toLowerCase())) {
+      run(connection, install(v1));
+      String migration = migration(v1, v2);
+
+      run(connection, migration);
+      run(connection, migration);
+
+      assertEquals(mode == ForeignKeyMode.RELATIONS ? 1 : 0, foreignKeyCount(connection));
+      if (mode != ForeignKeyMode.NONE) {
+        assertThrows(
+            SQLException.class,
+            () -> execute(connection, "insert into sales.c (pid) values (9)"),
+            migration);
+      }
+    }
+  }
+
+  private static String keyed(String type) {
+    return "<schema name=\"sales\"><table name=\"p\"><columns><column name=\"id\" type=\""
+        + type
+        + "\" required=\"true\"/></columns><keys><primary><column name=\"id\"/></primary></keys>"
+        + "</table><table name=\"c\"><columns><column name=\"pid\" type=\""
+        + type
+        + "\"/></columns><relations><relation src=\"pid\" table=\"p\" column=\"id\""
+        + " type=\"enforce\"/></relations></table></schema>";
+  }
+
+  @Test
+  @DisplayName("reports a key holding a percent sign as it is when refusing a delete")
+  void reportsPercentInKeyOnRefusedDelete() throws Exception {
+    Schema schema =
+        parse(
+            "<table name=\"p\"><columns><column name=\"id\" type=\"varchar\" length=\"20\""
+                + " required=\"true\"/></columns><keys><primary><column"
+                + " name=\"id\"/></primary></keys></table><table name=\"c\"><columns><column"
+                + " name=\"pid\" type=\"varchar\" length=\"20\"/></columns><relations><relation"
+                + " src=\"pid\" table=\"p\" column=\"id\" type=\"enforce\"/></relations></table>");
+    schema.setForeignKeyMode(ForeignKeyMode.TRIGGERS);
+    try (Connection connection = newDatabase("percent_key")) {
+      run(connection, install(schema));
+      execute(connection, "insert into p (id) values ('50%sure')");
+      execute(connection, "insert into c (pid) values ('50%sure')");
+
+      SQLException e = assertThrows(SQLException.class, () -> execute(connection, "delete from p"));
+
+      assertTrue(e.getMessage().contains("50%sure cannot be deleted"), e.getMessage());
+    }
   }
 }

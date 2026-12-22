@@ -850,7 +850,7 @@ class SchemaDiffEngineTest {
     assertTrue(
         changeSet.getChanges().stream()
             .anyMatch(
-                c -> c instanceof DropViewChange drop && drop.getViewName().equals("v_orders")));
+                c -> c instanceof DropViewChange drop && drop.getViewName().equals("s.v_orders")));
     assertTrue(
         changeSet.getChanges().stream()
             .anyMatch(
@@ -910,7 +910,7 @@ class SchemaDiffEngineTest {
             .anyMatch(
                 c ->
                     c instanceof ModifyColumnChange modify
-                        && modify.getTableName().equals("users")));
+                        && modify.getTableName().equals("s.users")));
   }
 
   @Test

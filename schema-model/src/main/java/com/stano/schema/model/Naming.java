@@ -67,6 +67,7 @@ public final class Naming {
    */
   public static String buildName(
       DatabaseType databaseType, String prefix, String tableName, String suffix) {
+    tableName = QualifiedName.nameOf(tableName);
     int maxKeyNameLength = databaseType.getMaxKeyNameLength();
     String fullName = (prefix + tableName + suffix).toLowerCase(Locale.ROOT);
 
@@ -95,7 +96,7 @@ public final class Naming {
    * code point if multi-byte characters would push the name past PostgreSQL's 63-byte limit.
    */
   public static String hashedColumnName(String prefix, String tableName, String columnName) {
-    String table = tableName.toLowerCase(Locale.ROOT);
+    String table = QualifiedName.nameOf(tableName).toLowerCase(Locale.ROOT);
     String column = columnName.toLowerCase(Locale.ROOT);
     String hash = Integer.toHexString((table + "_" + column).hashCode()).toUpperCase(Locale.ROOT);
 

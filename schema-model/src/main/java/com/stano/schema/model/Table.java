@@ -74,6 +74,11 @@ public class Table {
   }
 
   /** Returns the row-lock escalation behavior for this table. */
+  /** The name other objects use for this table: see {@link QualifiedName}. */
+  public String getQualifiedName() {
+    return QualifiedName.of(schemaName, name);
+  }
+
   public LockEscalation getLockEscalation() {
     return lockEscalation;
   }

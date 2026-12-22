@@ -106,6 +106,10 @@ public abstract class SchemaInstaller {
   public void installSchema(Connection connection, SchemaContext schemaContext) {
     try {
       if (schemaContext.schemaIsInstalled(connection)) {
+        if (schemaContext.postCreateScriptFailed(connection)) {
+          runPostCreateScript(schemaContext, connection);
+          schemaContext.schemaInstalled(connection);
+        }
         return;
       }
 

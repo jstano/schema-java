@@ -9,5 +9,9 @@ dependencies {
   implementation("org.flywaydb:flyway-sqlserver")
 
   testImplementation(project(":test-platform-dependencies"))
+  testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+  testImplementation("org.testcontainers:testcontainers-postgresql")
+
   testRuntimeOnly("com.h2database:h2")
+  testRuntimeOnly("org.postgresql:postgresql")
 }

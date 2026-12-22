@@ -50,7 +50,7 @@ public class MermaidERDiagramGenerator implements DiagramGenerator {
             .map(ColumnPair::getFromColumnName)
             .collect(Collectors.toSet());
 
-    writer.println("  " + DiagramIdentifiers.of(table.getName()) + " {");
+    writer.println("  " + DiagramIdentifiers.ofTable(schema, table.getQualifiedName()) + " {");
     for (Column column : table.getColumns()) {
       writer.print("    " + toMermaidType(column) + " " + DiagramIdentifiers.of(column.getName()));
       if (pkColumns.contains(column.getName())) {
@@ -73,11 +73,11 @@ public class MermaidERDiagramGenerator implements DiagramGenerator {
               .replace("\"", "'");
       writer.println(
           "  "
-              + DiagramIdentifiers.of(relation.getFromTableName())
+              + DiagramIdentifiers.ofTable(schema, relation.getFromTableName())
               + " "
               + cardinality
               + " "
-              + DiagramIdentifiers.of(relation.getToTableName())
+              + DiagramIdentifiers.ofTable(schema, relation.getToTableName())
               + " : \""
               + fromColumns
               + "\"");

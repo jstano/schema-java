@@ -87,6 +87,11 @@ public class Relation {
   }
 
   /** Returns the name of the table declaring the foreign key (the source/child table). */
+  /** This relation with its tables referred to by the given names. */
+  Relation between(String fromTableName, String toTableName) {
+    return new Relation(fromTableName, toTableName, columnPairs, type, disableUsageChecking);
+  }
+
   public String getFromTableName() {
     return fromTableName;
   }

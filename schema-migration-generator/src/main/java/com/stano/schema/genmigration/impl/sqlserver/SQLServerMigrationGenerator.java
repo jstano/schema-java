@@ -6,8 +6,10 @@ import com.stano.schema.diff.change.AddFunctionChange;
 import com.stano.schema.diff.change.AddKeyChange;
 import com.stano.schema.diff.change.AddProcedureChange;
 import com.stano.schema.diff.change.AddRelationChange;
+import com.stano.schema.diff.change.AddSchemaChange;
 import com.stano.schema.diff.change.AddTableChange;
 import com.stano.schema.diff.change.AddViewChange;
+import com.stano.schema.diff.change.ChangeKeyCompressionChange;
 import com.stano.schema.diff.change.DropColumnChange;
 import com.stano.schema.diff.change.DropConstraintChange;
 import com.stano.schema.diff.change.DropFunctionChange;
@@ -33,6 +35,7 @@ import com.stano.schema.model.EnumValue;
 import com.stano.schema.model.Key;
 import com.stano.schema.model.KeyType;
 import com.stano.schema.model.Naming;
+import com.stano.schema.model.QualifiedName;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
@@ -50,6 +53,23 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
   public SQLServerMigrationGenerator(MigrationGeneratorOptions options) {
     super(options);
     this.mapper = new SQLServerColumnTypeMapper(booleanMode(options), options.getSchema());
+  }
+
+  @Override
+  protected void generateAddSchema(AddSchemaChange change) {
+    String schemaName = change.getSchemaName();
+    if (schemaName.equalsIgnoreCase("dbo")) {
+      return;
+    }
+    PrintWriter w = options.getWriter();
+    w.println(
+        "IF SCHEMA_ID('"
+            + escapeSqlLiteral(schemaName)
+            + "') IS NULL EXEC('CREATE SCHEMA "
+            + schemaName
+            + "')");
+    w.print(options.getStatementSeparator());
+    w.println();
   }
 
   @Override
@@ -229,7 +249,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = '"
             + constraintName
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + table
+            + "')) ALTER TABLE "
             + table
             + " ADD CONSTRAINT "
             + constraintName
@@ -245,7 +267,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = '"
             + name
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + table
+            + "')) ALTER TABLE "
             + table
             + " DROP CONSTRAINT "
             + name);
@@ -259,7 +283,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = '"
             + name
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + table
+            + "')) ALTER TABLE "
             + table
             + " DROP CONSTRAINT "
             + name);
@@ -358,7 +384,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       w.println(
           "IF NOT EXISTS (SELECT 1 FROM sys.default_constraints WHERE name = '"
               + name
-              + "') ALTER TABLE "
+              + "' AND parent_object_id = OBJECT_ID('"
+              + table
+              + "')) ALTER TABLE "
               + table
               + " ADD CONSTRAINT "
               + name
@@ -377,7 +405,10 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       pendingKeys.putIfAbsent(
           key.getTableName() + "#" + key.getKey().getType() + "#" + key.getOrdinal(), key);
     }
-    for (AddRelationChange relation : blockingRelations) {
+    // Without foreign key constraints there is nothing to put back: one that was dropped above was
+    // left by hand or by an earlier version of this generator.
+    for (AddRelationChange relation :
+        usesForeignKeyConstraints() ? blockingRelations : List.<AddRelationChange>of()) {
       pendingRelations.putIfAbsent(
           relation.getRelation().getFromTableName() + "#" + relation.getOrdinal(), relation);
     }
@@ -452,7 +483,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
           continue;
         }
         boolean fromMatches =
-            owner.getName().equalsIgnoreCase(tableName)
+            owner.getQualifiedName().equalsIgnoreCase(tableName)
                 && relation.getColumnPairs().stream()
                     .anyMatch(p -> p.getFromColumnName().equalsIgnoreCase(columnName));
         boolean toMatches =
@@ -520,7 +551,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
           w.println(
               "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = '"
                   + indexName
-                  + "') CREATE "
+                  + "' AND object_id = OBJECT_ID('"
+                  + change.getTableName()
+                  + "')) CREATE "
                   + (change.getKey().isUnique() ? "UNIQUE " : "")
                   + "INDEX "
                   + indexName
@@ -539,6 +572,36 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     }
     w.print(options.getStatementSeparator());
     w.println();
+  }
+
+  @Override
+  protected void generateChangeKeyCompression(ChangeKeyCompressionChange change) {
+    String table = change.getTableName();
+    String name =
+        switch (change.getKey().getType()) {
+          case PRIMARY -> Naming.primaryKeyName(DatabaseType.SQL_SERVER, table);
+          case UNIQUE -> Naming.uniqueKeyName(DatabaseType.SQL_SERVER, table, change.getOrdinal());
+          case INDEX -> Naming.indexName(DatabaseType.SQL_SERVER, table, change.getOrdinal());
+        };
+    PrintWriter w = options.getWriter();
+    w.println(
+        "IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = '"
+            + name
+            + "' AND object_id = OBJECT_ID('"
+            + table
+            + "')) ALTER INDEX "
+            + name
+            + " ON "
+            + table
+            + " REBUILD WITH (DATA_COMPRESSION = "
+            + (change.getKey().isCompress() ? "PAGE" : "NONE")
+            + ")");
+    w.print(options.getStatementSeparator());
+    w.println();
+  }
+
+  private static String withSchema(String reference) {
+    return QualifiedName.schemaOf(reference) == null ? "dbo." + reference : reference;
   }
 
   private static String include(Key key) {
@@ -592,7 +655,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
           w.println(
               "IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = '"
                   + indexName
-                  + "') DROP INDEX "
+                  + "' AND object_id = OBJECT_ID('"
+                  + change.getTableName()
+                  + "')) DROP INDEX "
                   + indexName
                   + " ON "
                   + change.getTableName());
@@ -609,7 +674,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = '"
             + change.getConstraint().getName()
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + change.getTableName()
+            + "')) ALTER TABLE "
             + change.getTableName()
             + " ADD CONSTRAINT "
             + change.getConstraint().getName()
@@ -645,7 +712,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = '"
             + fkName
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + change.getRelation().getFromTableName()
+            + "')) ALTER TABLE "
             + change.getRelation().getFromTableName()
             + " ADD CONSTRAINT "
             + fkName
@@ -674,7 +743,9 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
     w.println(
         "IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = '"
             + fkName
-            + "') ALTER TABLE "
+            + "' AND parent_object_id = OBJECT_ID('"
+            + change.getRelation().getFromTableName()
+            + "')) ALTER TABLE "
             + change.getRelation().getFromTableName()
             + " DROP CONSTRAINT "
             + fkName);
@@ -688,6 +759,13 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
+    w.println(
+        "DROP FUNCTION IF EXISTS "
+            + withSchema(
+                QualifiedName.of(
+                    change.getFunction().getSchemaName(), change.getFunction().getName())));
+    w.print(options.getStatementSeparator());
+    w.println();
     w.println(change.getFunction().getSql());
     w.print(options.getStatementSeparator());
     w.println();
@@ -699,7 +777,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
-    w.println("DROP FUNCTION IF EXISTS dbo." + change.getFunctionName());
+    w.println("DROP FUNCTION IF EXISTS " + withSchema(change.getFunctionName()));
     w.print(options.getStatementSeparator());
     w.println();
   }
@@ -710,6 +788,13 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
+    w.println(
+        "DROP PROCEDURE IF EXISTS "
+            + withSchema(
+                QualifiedName.of(
+                    change.getProcedure().getSchemaName(), change.getProcedure().getName())));
+    w.print(options.getStatementSeparator());
+    w.println();
     w.println(change.getProcedure().getSql());
     w.print(options.getStatementSeparator());
     w.println();
@@ -721,7 +806,7 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
       return;
     }
     PrintWriter w = options.getWriter();
-    w.println("DROP PROCEDURE IF EXISTS dbo." + change.getProcedureName());
+    w.println("DROP PROCEDURE IF EXISTS " + withSchema(change.getProcedureName()));
     w.print(options.getStatementSeparator());
     w.println();
   }
@@ -729,7 +814,11 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
   @Override
   protected void generateAddView(AddViewChange change) {
     PrintWriter w = options.getWriter();
-    w.println("CREATE VIEW " + change.getView().getName() + " AS " + change.getView().getSql());
+    w.println(
+        "CREATE OR ALTER VIEW "
+            + change.getView().getQualifiedName()
+            + " AS "
+            + change.getView().getSql());
     w.print(options.getStatementSeparator());
     w.println();
   }

@@ -33,6 +33,7 @@ import com.stano.schema.model.ColumnType;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.EnumValue;
 import com.stano.schema.model.Naming;
+import com.stano.schema.model.QualifiedName;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.View;
 import java.io.PrintWriter;
@@ -108,6 +109,11 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
     w.println();
   }
 
+  private static String schemaFilter(String tableName) {
+    String schemaName = QualifiedName.schemaOf(tableName);
+    return schemaName == null ? "" : "' AND table_schema = '" + schemaName.toLowerCase(Locale.ROOT);
+  }
+
   @Override
   protected void generateRenameColumn(RenameColumnChange change) {
     PrintWriter w = options.getWriter();
@@ -115,7 +121,8 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
     w.println("BEGIN");
     w.println(
         "  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = '"
-            + change.getTableName()
+            + QualifiedName.nameOf(change.getTableName())
+            + schemaFilter(change.getTableName())
             + "' AND column_name = '"
             + change.getOldName()
             + "') THEN");
@@ -471,7 +478,7 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
   private void writeDropViews(List<View> views) {
     PrintWriter w = options.getWriter();
     for (View view : views.reversed()) {
-      w.println("DROP VIEW IF EXISTS " + view.getName());
+      w.println("DROP VIEW IF EXISTS " + view.getQualifiedName());
       w.print(options.getStatementSeparator());
       w.println();
     }
@@ -480,7 +487,7 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
   private void writeRecreateViews(List<View> views) {
     PrintWriter w = options.getWriter();
     for (View view : views) {
-      w.println("CREATE OR REPLACE VIEW " + view.getName() + " AS " + view.getSql());
+      w.println("CREATE OR REPLACE VIEW " + view.getQualifiedName() + " AS " + view.getSql());
       w.print(options.getStatementSeparator());
       w.println();
     }
@@ -570,8 +577,10 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
       case INDEX:
         w.println(
             "DROP INDEX IF EXISTS "
-                + Naming.indexName(
-                    DatabaseType.POSTGRESQL, change.getTableName(), change.getOrdinal()));
+                + QualifiedName.of(
+                    QualifiedName.schemaOf(change.getTableName()),
+                    Naming.indexName(
+                        DatabaseType.POSTGRESQL, change.getTableName(), change.getOrdinal())));
         break;
     }
     w.print(options.getStatementSeparator());
@@ -723,7 +732,7 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
     PrintWriter w = options.getWriter();
     w.println(
         "CREATE OR REPLACE VIEW "
-            + change.getView().getName()
+            + change.getView().getQualifiedName()
             + " AS "
             + change.getView().getSql());
     w.print(options.getStatementSeparator());
