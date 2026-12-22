@@ -14,13 +14,13 @@ class SQLServerFunctionGenerator extends FunctionGenerator {
   @Override
   protected void outputFunction(Function function) {
 
-    String functionName = function.getName();
+    String schemaName = function.getSchemaName();
+    if (schemaName == null || schemaName.equalsIgnoreCase("public")) {
+      schemaName = "dbo";
+    }
 
     sqlWriter.println(
-        "if exists (select * from dbo.sysobjects where id = object_id(N'[dbo].["
-            + functionName
-            + "]') and objectproperty(id, N'IsScalarFunction') = 1)");
-    sqlWriter.println("   drop function dbo." + functionName + statementSeparator);
+        "drop function if exists " + schemaName + "." + function.getName() + statementSeparator);
     sqlWriter.println(function.getSql() + statementSeparator);
     sqlWriter.println();
   }

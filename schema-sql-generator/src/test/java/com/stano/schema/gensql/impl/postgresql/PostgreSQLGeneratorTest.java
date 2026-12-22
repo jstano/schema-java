@@ -93,11 +93,11 @@ class PostgreSQLGeneratorTest {
   }
 
   @Test
-  @DisplayName("checks CURRENT_USER's privilege by default")
-  void checksCurrentUserByDefault() {
+  @DisplayName("attempts the extensions by default and tolerates a lack of privilege")
+  void attemptsExtensionsByDefault() {
     String sql = generate(ForeignKeyMode.RELATIONS, BooleanMode.NATIVE);
-    assertTrue(
-        sql.contains("where usename = CURRENT_USER"), "should check CURRENT_USER by default");
+    assertTrue(sql.contains("exception when insufficient_privilege then"), sql);
+    assertFalse(sql.contains("usesuper"), "should not require a superuser by default");
   }
 
   @Test

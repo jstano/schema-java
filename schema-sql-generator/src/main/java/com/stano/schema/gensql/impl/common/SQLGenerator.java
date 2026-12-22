@@ -3,10 +3,15 @@ package com.stano.schema.gensql.impl.common;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.ForeignKeyMode;
+import com.stano.schema.model.Function;
+import com.stano.schema.model.Procedure;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
+import com.stano.schema.model.View;
 import java.io.PrintWriter;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -199,6 +204,26 @@ public abstract class SQLGenerator {
    */
   public String getColumnDefaultValue(Table table, Column column) {
     throw new UnsupportedOperationException();
+  }
+
+  /**
+   * The schema names of everything generated for this database type that lives in a schema: tables,
+   * views, functions and procedures. May repeat names.
+   */
+  protected List<String> getReferencedSchemaNames() {
+    DatabaseType databaseType = sqlGeneratorOptions.getDatabaseType();
+    return Stream.of(
+            schema.getTables().stream().map(Table::getSchemaName),
+            schema.getViews(databaseType).stream().map(View::getSchemaName),
+            schema.getFunctions().stream()
+                .filter(function -> function.getDatabaseType() == databaseType)
+                .map(Function::getSchemaName),
+            schema.getProcedures().stream()
+                .filter(procedure -> procedure.getDatabaseType() == databaseType)
+                .map(Procedure::getSchemaName))
+        .flatMap(names -> names)
+        .filter(Objects::nonNull)
+        .toList();
   }
 
   /**

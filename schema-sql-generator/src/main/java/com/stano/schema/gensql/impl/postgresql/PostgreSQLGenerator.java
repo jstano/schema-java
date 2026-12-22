@@ -57,8 +57,7 @@ public class PostgreSQLGenerator extends SQLGenerator {
   private void createSchemas() {
 
     List<String> schemaNames =
-        schema.getTables().stream()
-            .map(com.stano.schema.model.Table::getSchemaName)
+        getReferencedSchemaNames().stream()
             .filter(name -> name != null && !name.equalsIgnoreCase("public"))
             .collect(
                 java.util.stream.Collectors.collectingAndThen(
@@ -189,22 +188,36 @@ public class PostgreSQLGenerator extends SQLGenerator {
   private void createExtensions() {
 
     String checkUser = getSqlGeneratorOptions().getExtensionCheckUser();
-    String checkUserExpr = checkUser == null ? "CURRENT_USER" : "'" + checkUser + "'";
 
     sqlWriter.println("do $$");
     sqlWriter.println("begin");
-    sqlWriter.println(
-        "   if (select usesuper from pg_user where usename = " + checkUserExpr + ") then");
-    sqlWriter.println("      create extension if not exists \"citext\";");
-    sqlWriter.println("      create extension if not exists \"btree_gist\";");
-    sqlWriter.println("   else");
-    sqlWriter.println(
-        "      raise notice 'Could not create extensions, user % does not have permission.',"
-            + " current_user;");
-    sqlWriter.println("   end if;");
+    if (checkUser == null) {
+      // Both are "trusted" extensions from PostgreSQL 13, so a database owner can create them;
+      // only attempting it tells whether this user can.
+      sqlWriter.println("   begin");
+      sqlWriter.println("      create extension if not exists \"citext\";");
+      sqlWriter.println("      create extension if not exists \"btree_gist\";");
+      sqlWriter.println("   exception when insufficient_privilege then");
+      outputExtensionNotice();
+      sqlWriter.println("   end;");
+    } else {
+      sqlWriter.println(
+          "   if (select usesuper from pg_user where usename = '" + checkUser + "') then");
+      sqlWriter.println("      create extension if not exists \"citext\";");
+      sqlWriter.println("      create extension if not exists \"btree_gist\";");
+      sqlWriter.println("   else");
+      outputExtensionNotice();
+      sqlWriter.println("   end if;");
+    }
     sqlWriter.println("end;");
     sqlWriter.println("$$" + statementSeparator);
     sqlWriter.println();
+  }
+
+  private void outputExtensionNotice() {
+    sqlWriter.println(
+        "      raise notice 'Could not create extensions, user % does not have permission.',"
+            + " current_user;");
   }
 
   private void createEnumTypes() {
@@ -223,7 +236,7 @@ public class PostgreSQLGenerator extends SQLGenerator {
 
       String values =
           enumType.getValues().stream()
-              .map(v -> "'" + v.getCode() + "'")
+              .map(v -> "'" + v.getCode().replace("'", "''") + "'")
               .collect(java.util.stream.Collectors.joining(","));
       sqlWriter.println(
           "create type " + enumName + " as enum (" + values + ")" + statementSeparator);

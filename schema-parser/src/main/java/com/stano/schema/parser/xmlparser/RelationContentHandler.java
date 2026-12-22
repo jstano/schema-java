@@ -40,11 +40,11 @@ public class RelationContentHandler extends AbstractContentHandler {
                   atts.getValue("table"),
                   atts.getValue("column"),
                   RelationType.valueOf(atts.getValue("type").toUpperCase()),
-                  Boolean.parseBoolean(atts.getValue("disableUsageChecking"))));
+                  parseBoolean(atts.getValue("disableUsageChecking"))));
     } else if (localName.equals("compositeRelation")) {
       compositeToTableName = atts.getValue("table");
       compositeType = RelationType.valueOf(atts.getValue("type").toUpperCase());
-      compositeDisableUsageChecking = Boolean.parseBoolean(atts.getValue("disableUsageChecking"));
+      compositeDisableUsageChecking = parseBoolean(atts.getValue("disableUsageChecking"));
       compositeColumnPairs.clear();
     } else if (localName.equals("column")) {
       compositeColumnPairs.add(new ColumnPair(atts.getValue("src"), atts.getValue("name")));

@@ -47,7 +47,7 @@ public class TableColumnContentHandler extends AbstractContentHandler {
       type = ColumnType.getColumnType(atts.getValue("type"));
       length = atts.getValue("length");
       scale = atts.getValue("scale");
-      required = Boolean.parseBoolean(atts.getValue("required"));
+      required = parseBoolean(atts.getValue("required"));
       defaultConstraint = atts.getValue("default");
       generated = atts.getValue("generated");
       enumType = atts.getValue("enumType");

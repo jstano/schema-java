@@ -14,6 +14,13 @@ class SQLServerProcedureGenerator extends ProcedureGenerator {
   @Override
   protected void outputProcedure(Procedure procedure) {
 
+    String schemaName = procedure.getSchemaName();
+    if (schemaName == null || schemaName.equalsIgnoreCase("public")) {
+      schemaName = "dbo";
+    }
+
+    sqlWriter.println(
+        "drop procedure if exists " + schemaName + "." + procedure.getName() + statementSeparator);
     sqlWriter.println(procedure.getSql() + statementSeparator);
     sqlWriter.println();
   }

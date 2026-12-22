@@ -18,12 +18,15 @@ import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.JDBCType;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("SchemaReader")
 public class SchemaReaderTest {
@@ -413,5 +416,23 @@ public class SchemaReaderTest {
 
     org.mockito.Mockito.verify(metaData)
         .getTables(null, "my\\_schema", null, new String[] {"TABLE"});
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "REAL, float4, FLOAT",
+    "TIMESTAMP, timestamptz, TIMESTAMPTZ",
+    "TIMESTAMP, timestamp, DATETIME",
+    "VARCHAR, citext, CITEXT",
+    "OTHER, citext, CITEXT",
+    "VARCHAR, \"public\".\"citext\", CITEXT"
+  })
+  @DisplayName("getColumnType keeps the types pgjdbc reports under a generic JDBC type")
+  void keepsPostgresTypes(JDBCType jdbcType, String typeName, ColumnType expected) {
+    ColumnType result =
+        new SchemaReader()
+            .getColumnType(jdbcType.getVendorTypeNumber(), typeName, false, Integer.MAX_VALUE);
+
+    assertEquals(expected, result);
   }
 }

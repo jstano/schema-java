@@ -28,7 +28,7 @@ public class DatabaseContentHandler extends AbstractContentHandler {
       }
 
       if (caseSensitiveText != null) {
-        schema.setCaseSensitiveText(Boolean.parseBoolean(caseSensitiveText));
+        schema.setCaseSensitiveText(parseBoolean(caseSensitiveText));
       }
     }
   }

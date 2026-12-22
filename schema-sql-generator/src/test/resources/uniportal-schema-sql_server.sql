@@ -1291,66 +1291,51 @@ create trigger portaluser_update on dbo.PortalUser for insert,update as
 BEGIN
    if update(QuestionID)
    begin
-      if (select count(*) from Inserted where QuestionID is not null) > 0
+      if exists (select 1 from Inserted i where i.QuestionID is not null and not exists (select 1 from dbo.PasswordQuestion p where p.ID = i.QuestionID))
       begin
-         if (select count(*) from dbo.PasswordQuestion p,Inserted i where p.ID = i.QuestionID) = 0
-         begin
-            rollback transaction
-            raiserror ('The QuestionID''s value doesn''t exist in the PasswordQuestion table.', 16, 1)
-            return
-         end
+         rollback transaction
+         raiserror ('The QuestionID''s value doesn''t exist in the PasswordQuestion table.', 16, 1)
+         return
       end
    end;
 
    if update(LoginClientID)
    begin
-      if (select count(*) from Inserted where LoginClientID is not null) > 0
+      if exists (select 1 from Inserted i where i.LoginClientID is not null and not exists (select 1 from dbo.PortalClient p where p.ID = i.LoginClientID))
       begin
-         if (select count(*) from dbo.PortalClient p,Inserted i where p.ID = i.LoginClientID) = 0
-         begin
-            rollback transaction
-            raiserror ('The LoginClientID''s value doesn''t exist in the PortalClient table.', 16, 1)
-            return
-         end
+         rollback transaction
+         raiserror ('The LoginClientID''s value doesn''t exist in the PortalClient table.', 16, 1)
+         return
       end
    end;
 
    if update(ClientID)
    begin
-      if (select count(*) from Inserted where ClientID is not null) > 0
+      if exists (select 1 from Inserted i where i.ClientID is not null and not exists (select 1 from dbo.PortalClient p where p.ID = i.ClientID))
       begin
-         if (select count(*) from dbo.PortalClient p,Inserted i where p.ID = i.ClientID) = 0
-         begin
-            rollback transaction
-            raiserror ('The ClientID''s value doesn''t exist in the PortalClient table.', 16, 1)
-            return
-         end
+         rollback transaction
+         raiserror ('The ClientID''s value doesn''t exist in the PortalClient table.', 16, 1)
+         return
       end
    end;
 
    if update(DefaultDatabaseID)
    begin
-      if (select count(*) from Inserted where DefaultDatabaseID is not null) > 0
+      if exists (select 1 from Inserted i where i.DefaultDatabaseID is not null and not exists (select 1 from dbo.WatsonDatabase p where p.ID = i.DefaultDatabaseID))
       begin
-         if (select count(*) from dbo.WatsonDatabase p,Inserted i where p.ID = i.DefaultDatabaseID) = 0
-         begin
-            rollback transaction
-            raiserror ('The DefaultDatabaseID''s value doesn''t exist in the WatsonDatabase table.', 16, 1)
-            return
-         end
+         rollback transaction
+         raiserror ('The DefaultDatabaseID''s value doesn''t exist in the WatsonDatabase table.', 16, 1)
+         return
       end
    end;
 
    if update(CreatedByPortalUserID)
    begin
-      if (select count(*) from Inserted where CreatedByPortalUserID is not null) > 0
+      if exists (select 1 from Inserted i where i.CreatedByPortalUserID is not null and not exists (select 1 from dbo.PortalUser p where p.ID = i.CreatedByPortalUserID))
       begin
-         if (select count(*) from dbo.PortalUser p,Inserted i where p.ID = i.CreatedByPortalUserID) = 0
-         begin
-            rollback transaction
-            raiserror ('The CreatedByPortalUserID''s value doesn''t exist in the PortalUser table.', 16, 1)
-            return
-         end
+         rollback transaction
+         raiserror ('The CreatedByPortalUserID''s value doesn''t exist in the PortalUser table.', 16, 1)
+         return
       end
    end;
 

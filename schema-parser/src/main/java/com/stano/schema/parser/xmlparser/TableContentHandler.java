@@ -89,17 +89,17 @@ public class TableContentHandler extends AbstractContentHandler {
             StringUtils.isBlank(lockEscalationStr)
                 ? null
                 : LockEscalation.valueOf(lockEscalationStr.toUpperCase()),
-            Boolean.parseBoolean(atts.getValue("noExport")));
+            parseBoolean(atts.getValue("noExport")));
 
-    if (atts.getValue("noExport") != null && "true".equalsIgnoreCase(atts.getValue("noExport"))) {
+    if (parseBoolean(atts.getValue("noExport"))) {
       table.getOptions().add(TableOption.NO_EXPORT);
     }
 
-    if (atts.getValue("compress") != null && "true".equalsIgnoreCase(atts.getValue("compress"))) {
+    if (parseBoolean(atts.getValue("compress"))) {
       table.getOptions().add(TableOption.COMPRESS);
     }
 
-    if (atts.getValue("data") != null && "true".equalsIgnoreCase(atts.getValue("data"))) {
+    if (parseBoolean(atts.getValue("data"))) {
       table.getOptions().add(TableOption.DATA);
     }
 

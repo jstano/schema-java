@@ -43,38 +43,7 @@ class SQLServerUpdateTriggerGenerator extends SQLServerBaseTriggerGenerator {
       if (relation.getType() == RelationType.ENFORCE
           || relation.getType() == RelationType.CASCADE
           || relation.getType() == RelationType.SETNULL) {
-        if (relation.isComposite()) {
-          outputCompositeUpdateValidation(relation);
-        } else {
-          sqlWriter.println("   if update(" + relation.getFromColumnName() + ")");
-          sqlWriter.println("   begin");
-          sqlWriter.println(
-              "      if (select count(*) from Inserted where "
-                  + relation.getFromColumnName()
-                  + " is not null) > 0");
-          sqlWriter.println("      begin");
-          sqlWriter.println(
-              "         if (select count(*) from "
-                  + getFullyQualifiedTableName(schema.getTable(relation.getToTableName()))
-                  + " p,Inserted i where p."
-                  + relation.getToColumnName()
-                  + " = i."
-                  + relation.getFromColumnName()
-                  + ") = 0");
-          sqlWriter.println("         begin");
-          sqlWriter.println("            rollback transaction");
-          sqlWriter.println(
-              "            raiserror ('The "
-                  + relation.getFromColumnName()
-                  + "''s value doesn''t exist in the "
-                  + relation.getToTableName()
-                  + " table.', 16, 1)");
-          sqlWriter.println("            return");
-          sqlWriter.println("         end");
-          sqlWriter.println("      end");
-          sqlWriter.println("   end;");
-          sqlWriter.println();
-        }
+        outputValidation(relation);
       }
     }
 
@@ -91,49 +60,46 @@ class SQLServerUpdateTriggerGenerator extends SQLServerBaseTriggerGenerator {
   }
 
   /**
-   * Composite-relation replacement for the single-column {@code update(col)}/{@code p.col = i.col}
-   * validation shape above, which has no direct multi-column equivalent: every column in the key is
-   * AND-joined into the {@code update(...)}, not-null, and parent-match clauses.
+   * Rejects the statement if any inserted row has a complete foreign key with no matching parent.
+   * Rows with a null in the key are not checked, as with a declared foreign key.
    */
-  private void outputCompositeUpdateValidation(Relation relation) {
+  private void outputValidation(Relation relation) {
 
+    List<ColumnPair> pairs = relation.getColumnPairs();
     String updateClause =
-        relation.getColumnPairs().stream()
+        pairs.stream()
             .map(pair -> "update(" + pair.getFromColumnName() + ")")
             .collect(Collectors.joining(" or "));
     String notNullClause =
-        relation.getColumnPairs().stream()
-            .map(pair -> pair.getFromColumnName() + " is not null")
+        pairs.stream()
+            .map(pair -> "i." + pair.getFromColumnName() + " is not null")
             .collect(Collectors.joining(" and "));
     String matchClause =
-        relation.getColumnPairs().stream()
+        pairs.stream()
             .map(pair -> "p." + pair.getToColumnName() + " = i." + pair.getFromColumnName())
             .collect(Collectors.joining(" and "));
     String columnList =
-        relation.getColumnPairs().stream()
-            .map(ColumnPair::getFromColumnName)
-            .collect(Collectors.joining(", "));
+        pairs.stream().map(ColumnPair::getFromColumnName).collect(Collectors.joining(", "));
 
     sqlWriter.println("   if " + updateClause);
     sqlWriter.println("   begin");
-    sqlWriter.println("      if (select count(*) from Inserted where " + notNullClause + ") > 0");
-    sqlWriter.println("      begin");
     sqlWriter.println(
-        "         if (select count(*) from "
+        "      if exists (select 1 from Inserted i where "
+            + notNullClause
+            + " and not exists (select 1 from "
             + getFullyQualifiedTableName(schema.getTable(relation.getToTableName()))
-            + " p,Inserted i where "
+            + " p where "
             + matchClause
-            + ") = 0");
-    sqlWriter.println("         begin");
-    sqlWriter.println("            rollback transaction");
+            + "))");
+    sqlWriter.println("      begin");
+    sqlWriter.println("         rollback transaction");
     sqlWriter.println(
-        "            raiserror ('The "
+        "         raiserror ('The "
             + columnList
             + "''s value doesn''t exist in the "
             + relation.getToTableName()
             + " table.', 16, 1)");
-    sqlWriter.println("            return");
-    sqlWriter.println("         end");
+    sqlWriter.println("         return");
     sqlWriter.println("      end");
     sqlWriter.println("   end;");
     sqlWriter.println();

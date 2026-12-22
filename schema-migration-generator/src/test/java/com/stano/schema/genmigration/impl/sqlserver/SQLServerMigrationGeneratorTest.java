@@ -315,7 +315,10 @@ class SQLServerMigrationGeneratorTest {
         () ->
             assertTrue(
                 sql.contains("FROM sys.key_constraints WHERE name = 'pk_orders'"), "got: " + sql),
-        () -> assertTrue(sql.contains("ADD CONSTRAINT pk_orders PRIMARY KEY (id)"), "got: " + sql));
+        () ->
+            assertTrue(
+                sql.contains("ADD CONSTRAINT pk_orders PRIMARY KEY NONCLUSTERED (id)"),
+                "got: " + sql));
   }
 
   @Test

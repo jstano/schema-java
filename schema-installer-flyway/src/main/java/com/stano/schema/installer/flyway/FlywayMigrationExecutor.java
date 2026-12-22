@@ -30,7 +30,9 @@ public class FlywayMigrationExecutor {
           "filesystem:" + tempDir.toAbsolutePath(),
           connection,
           sqlFile.getName(),
-          "flyway_schema_history_install");
+          "flyway_schema_history_install",
+          // The script is generated from the schema, so any ${...} in it is data.
+          false);
     } finally {
       deleteDirectory(tempDir.toFile());
     }
@@ -54,7 +56,8 @@ public class FlywayMigrationExecutor {
           "filesystem:" + tempDir.toAbsolutePath(),
           connection,
           classpathResource,
-          "flyway_schema_history_install");
+          "flyway_schema_history_install",
+          true);
     } finally {
       deleteDirectory(tempDir.toFile());
     }
@@ -67,7 +70,8 @@ public class FlywayMigrationExecutor {
         normalizeLocation(locator),
         connection,
         "migration",
-        "flyway_schema_history_migration");
+        "flyway_schema_history_migration",
+        true);
   }
 
   private void executeFlyway(
@@ -75,11 +79,12 @@ public class FlywayMigrationExecutor {
       String location,
       Connection connection,
       String logName,
-      String historyTable) {
+      String historyTable,
+      boolean placeholderReplacement) {
     int logId = flywayDatabaseUpgradeLog.start(databaseType, connection, logName);
 
     try {
-      Flyway flyway = buildFlyway(location, connection, historyTable);
+      Flyway flyway = buildFlyway(location, connection, historyTable, placeholderReplacement);
       flyway.migrate();
       flywayDatabaseUpgradeLog.finish(connection, logId, null);
     } catch (Exception x) {
@@ -88,7 +93,8 @@ public class FlywayMigrationExecutor {
     }
   }
 
-  private Flyway buildFlyway(String location, Connection connection, String historyTable) {
+  private Flyway buildFlyway(
+      String location, Connection connection, String historyTable, boolean placeholderReplacement) {
     return Flyway.configure()
         .dataSource(new NonClosingConnectionDataSource(connection))
         .locations(location)
@@ -96,6 +102,7 @@ public class FlywayMigrationExecutor {
         .validateOnMigrate(false)
         .baselineOnMigrate(true)
         .baselineVersion("0")
+        .placeholderReplacement(placeholderReplacement)
         .load();
   }
 
@@ -107,7 +114,8 @@ public class FlywayMigrationExecutor {
       DatabaseType databaseType, String locator, Connection connection) {
     try {
       Flyway flyway =
-          buildFlyway(normalizeLocation(locator), connection, "flyway_schema_history_migration");
+          buildFlyway(
+              normalizeLocation(locator), connection, "flyway_schema_history_migration", true);
       return Arrays.stream(flyway.info().pending()).map(MigrationInfo::getScript).toList();
     } catch (Exception x) {
       throw new FlywayRuntimeException(x);

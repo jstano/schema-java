@@ -128,7 +128,7 @@ class SQLServerDeleteTriggerGenerator extends SQLServerBaseTriggerGenerator {
           sqlWriter.println(
               "      select @msg = 'The "
                   + getFullyQualifiedTableName(schema.getTable(relation.getFromTableName()))
-                  + " ' + (select top 1 convert(varchar, "
+                  + " ' + (select top 1 convert(varchar(100), "
                   + relation.getFromColumnName()
                   + ") from deleted where "
                   + relation.getFromColumnName()

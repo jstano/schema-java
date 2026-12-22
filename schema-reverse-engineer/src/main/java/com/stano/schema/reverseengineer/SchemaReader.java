@@ -624,6 +624,16 @@ public class SchemaReader {
   }
 
   ColumnType getColumnType(int dataType, String typeName, boolean autoIncrement, int columnSize) {
+    // pgjdbc reports citext as a varchar or "other", quoted and qualified when it is off the
+    // search path.
+    String bareTypeName = typeName == null ? "" : typeName.replace("\"", "");
+    if (bareTypeName.equals("citext") || bareTypeName.endsWith(".citext")) {
+      return ColumnType.CITEXT;
+    }
+    // pgjdbc reports timestamptz as a plain TIMESTAMP.
+    if (bareTypeName.equals("timestamptz")) {
+      return ColumnType.TIMESTAMPTZ;
+    }
     if (dataType == Types.INTEGER) {
       if (autoIncrement) {
         return ColumnType.SEQUENCE;
@@ -644,7 +654,7 @@ public class SchemaReader {
     if (dataType == Types.TINYINT) {
       return ColumnType.BYTE;
     }
-    if (dataType == Types.FLOAT) {
+    if (dataType == Types.FLOAT || dataType == Types.REAL) {
       return ColumnType.FLOAT;
     }
     if (dataType == Types.DOUBLE) {

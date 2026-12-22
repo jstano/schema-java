@@ -1,11 +1,16 @@
 package com.stano.schema.installer.schemacontext;
 
+import com.stano.schema.installer.SchemaMigrationException;
 import com.stano.schema.migrations.MigrationServices;
 import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.ForeignKeyMode;
 import java.net.URL;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Base {@link SchemaContext} implementation backed by a fixed schema {@link URL} and an optional
@@ -14,10 +19,14 @@ import java.sql.SQLException;
  * <p>By default, {@link #getBooleanMode()} returns {@link BooleanMode#NATIVE}, {@link
  * #getForeignKeyMode()} returns {@link ForeignKeyMode#RELATIONS}, no post-create script is
  * configured, and a schema is considered already installed when a {@code databaseupgradelog} table
- * exists on the target connection. Subclasses such as {@link FileSchemaContext} may override this
+ * exists on the target connection, unless that log shows that the install itself failed (see {@link
+ * #schemaIsInstalled(Connection)}). Subclasses such as {@link FileSchemaContext} may override this
  * behavior; {@code FileSchemaContext} in particular always reports the schema as not yet installed.
  */
 public class DefaultSchemaContext implements SchemaContext {
+  private static final Set<String> SYSTEM_SCHEMAS =
+      Set.of("information_schema", "pg_catalog", "sys");
+
   private final URL schemaUrl;
   private final String migrationScriptLocator;
 
@@ -120,13 +129,103 @@ public class DefaultSchemaContext implements SchemaContext {
   /**
    * {@inheritDoc}
    *
+   * <p>The installers create {@code databaseupgradelog} before they run the schema SQL, so the
+   * table alone doesn't prove the install worked. When every logged install failed, nothing else in
+   * the log ever succeeded, and the database holds no tables besides the installer's own
+   * bookkeeping, this returns {@code false} so the install is attempted again.
+   *
    * @param connection the connection to the target database
-   * @return {@code true} if a {@code databaseupgradelog} table exists on the connection
+   * @return {@code true} if a {@code databaseupgradelog} table exists on the connection and the log
+   *     does not show a failed install
    * @throws SQLException if the check cannot be performed
+   * @throws SchemaMigrationException if the install did not succeed but tables exist, or it never
+   *     finished; installing again could destroy data, so it has to be resolved by hand
    */
   @Override
   public boolean schemaIsInstalled(Connection connection) throws SQLException {
-    return migrationServices.tableExists(connection, "databaseupgradelog");
+    if (!migrationServices.tableExists(connection, "databaseupgradelog")) {
+      return false;
+    }
+
+    // Logs written by old installers have no ChangeLogName, so there is nothing to judge by.
+    if (!migrationServices.columnExists(connection, "databaseupgradelog", "changelogname")) {
+      return true;
+    }
+
+    boolean installFailed = false;
+    boolean installUnfinished = false;
+
+    try (Statement statement = connection.createStatement();
+        ResultSet rs =
+            statement.executeQuery(
+                "select ChangeLogName, EndDateTime, Error from databaseupgradelog")) {
+      while (rs.next()) {
+        String changeLogName = rs.getString(1);
+        boolean finished = rs.getTimestamp(2) != null;
+        boolean failed = rs.getString(3) != null;
+
+        if (finished && !failed) {
+          return true;
+        }
+
+        if (isInstallScript(changeLogName)) {
+          installFailed |= failed;
+          installUnfinished |= !finished;
+        }
+      }
+    }
+
+    if (!installFailed && !installUnfinished) {
+      return true;
+    }
+
+    if (installUnfinished || hasApplicationTables(connection)) {
+      throw new SchemaMigrationException(
+          new IllegalStateException(
+              "The schema install "
+                  + (installUnfinished
+                      ? "has not finished (it is still running, or was interrupted)"
+                      : "failed and left tables behind")
+                  + ". See databaseupgradelog. To install again, drop databaseupgradelog and the"
+                  + " partially created objects; if the schema was completed by hand, set Error to"
+                  + " null and EndDateTime to a value on the install row."));
+    }
+
+    return false;
+  }
+
+  /** Whether a log entry is for one of the temporary scripts {@code SchemaInstaller} installs. */
+  private static boolean isInstallScript(String changeLogName) {
+    if (changeLogName == null) {
+      return false;
+    }
+
+    String name = changeLogName.toLowerCase(Locale.ROOT);
+    return name.startsWith("_temp_sql_") || name.startsWith("_temp_change_log_");
+  }
+
+  private static boolean hasApplicationTables(Connection connection) throws SQLException {
+    try (ResultSet rs =
+        connection
+            .getMetaData()
+            .getTables(
+                connection.getCatalog(), null, "%", new String[] {"TABLE", "PARTITIONED TABLE"})) {
+      while (rs.next()) {
+        String schemaName = rs.getString("TABLE_SCHEM");
+        if (schemaName != null && SYSTEM_SCHEMAS.contains(schemaName.toLowerCase(Locale.ROOT))) {
+          continue;
+        }
+
+        String name = rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT);
+        if (!name.startsWith("databaseupgradelog")
+            && !name.startsWith("databasechangelog")
+            && !name.startsWith("flyway_schema_history")) {
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   /**

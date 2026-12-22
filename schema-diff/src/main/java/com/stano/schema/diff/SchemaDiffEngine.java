@@ -29,6 +29,7 @@ import com.stano.schema.diff.change.ModifyEnumTypeChange;
 import com.stano.schema.model.Column;
 import com.stano.schema.model.ColumnPair;
 import com.stano.schema.model.Constraint;
+import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.EnumType;
 import com.stano.schema.model.EnumValue;
 import com.stano.schema.model.Function;
@@ -44,9 +45,14 @@ import com.stano.schema.model.Table;
 import com.stano.schema.model.Trigger;
 import com.stano.schema.model.View;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Compares two {@link Schema} objects and produces an ordered {@link ChangeSet} describing the
@@ -133,15 +139,10 @@ public class SchemaDiffEngine {
   }
 
   private void dropViews(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
-    Map<String, View> newViewsByName = indexViewsByName(newSchema);
-    for (View oldView : oldSchema.getViews()) {
-      View newView = newViewsByName.get(oldView.getName());
-      if (newView == null) {
-        changeSet.addChange(new DropViewChange(oldView.getName(), oldView.getDatabaseType()));
-      } else if (!viewsEqual(oldView, newView)) {
-        // View SQL (or database type) changed: drop the old one so addViews() re-creates it.
-        changeSet.addChange(new DropViewChange(oldView.getName(), oldView.getDatabaseType()));
-      }
+    Set<ViewKey> rebuild = viewsToRebuild(oldSchema, newSchema);
+    // Dependents first: a view can't be dropped while another view still reads it.
+    for (View view : byDepth(oldSchema.getViews(), rebuild, false)) {
+      changeSet.addChange(new DropViewChange(view.getName(), view.getDatabaseType()));
     }
   }
 
@@ -149,9 +150,9 @@ public class SchemaDiffEngine {
     Map<String, Table> newTablesByName = indexTablesByName(newSchema);
     for (Table oldTable : oldSchema.getTables()) {
       Table newTable = newTablesByName.get(oldTable.getName());
-      if (newTable == null) {
-        continue;
-      }
+      // A dropped table loses all its relations first: otherwise dropping the table it references
+      // fails whenever that one happens to be dropped before it.
+      List<Relation> keptRelations = newTable == null ? List.of() : newTable.getRelations();
 
       // Ordinal is the relation's 1-based position in the table's relation list, matching the
       // create path's `fk_<table><n>` numbering, so the migration generator can reproduce the
@@ -159,7 +160,7 @@ public class SchemaDiffEngine {
       List<Relation> oldRelations = oldTable.getRelations();
       for (int i = 0; i < oldRelations.size(); i++) {
         Relation oldRelation = oldRelations.get(i);
-        if (!containsRelation(newTable.getRelations(), oldRelation)) {
+        if (!containsRelation(keptRelations, oldRelation)) {
           changeSet.addChange(new DropRelationChange(oldRelation, i + 1));
         }
       }
@@ -374,16 +375,112 @@ public class SchemaDiffEngine {
   }
 
   private void addViews(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
-    Map<String, View> oldViewsByName = indexViewsByName(oldSchema);
-    for (View newView : newSchema.getViews()) {
-      View oldView = oldViewsByName.get(newView.getName());
-      if (oldView == null) {
-        changeSet.addChange(new AddViewChange(newView));
-      } else if (!viewsEqual(oldView, newView)) {
-        // dropViews already emitted a DropViewChange; emit the AddViewChange with new SQL.
-        changeSet.addChange(new AddViewChange(newView));
+    Set<ViewKey> rebuild = viewsToRebuild(oldSchema, newSchema);
+    // Views that are read come first, however the schema happens to declare them.
+    for (View view : byDepth(newSchema.getViews(), rebuild, true)) {
+      changeSet.addChange(new AddViewChange(view));
+    }
+  }
+
+  /** A view's identity: one name may have a separate definition per database type. */
+  private record ViewKey(String name, DatabaseType databaseType) {
+    static ViewKey of(View view) {
+      return new ViewKey(view.getName().toLowerCase(Locale.ROOT), view.getDatabaseType());
+    }
+  }
+
+  /**
+   * The views to drop (from the old schema) and to add (from the new one): those that were added,
+   * removed or changed, and every view that reads one of them, directly or through other views. A
+   * definition with no database type shares its database object with the database-specific ones of
+   * the same name, so those are all rebuilt together.
+   */
+  private Set<ViewKey> viewsToRebuild(Schema oldSchema, Schema newSchema) {
+    Map<ViewKey, String> oldSql = indexViewSql(oldSchema);
+    Map<ViewKey, String> newSql = indexViewSql(newSchema);
+    Set<ViewKey> all = new HashSet<>(oldSql.keySet());
+    all.addAll(newSql.keySet());
+
+    Set<ViewKey> rebuild = new HashSet<>();
+    for (ViewKey key : all) {
+      if (!java.util.Objects.equals(oldSql.get(key), newSql.get(key))) {
+        rebuild.add(key);
       }
     }
+
+    int size;
+    do {
+      size = rebuild.size();
+      for (ViewKey changed : List.copyOf(rebuild)) {
+        for (ViewKey other : all) {
+          boolean sameObject =
+              other.name().equals(changed.name())
+                  && (other.databaseType() == null || changed.databaseType() == null);
+          String sql = newSql.get(other);
+          boolean reads =
+              sql != null
+                  && !other.name().equals(changed.name())
+                  && sameDialect(other.databaseType(), changed.databaseType())
+                  && mentions(sql, changed.name());
+          if (sameObject || reads) {
+            rebuild.add(other);
+          }
+        }
+      }
+    } while (rebuild.size() > size);
+
+    return rebuild;
+  }
+
+  private List<View> byDepth(List<View> views, Set<ViewKey> selected, boolean ascending) {
+    Comparator<View> byDepth =
+        Comparator.comparingInt((View view) -> viewDepth(view, views, new HashSet<>()));
+    return views.stream()
+        .filter(view -> selected.contains(ViewKey.of(view)))
+        .sorted(ascending ? byDepth : byDepth.reversed())
+        .toList();
+  }
+
+  /** The length of the longest chain of views that {@code view} reads. Cycles are cut. */
+  private int viewDepth(View view, List<View> views, Set<String> seen) {
+    String name = view.getName().toLowerCase(Locale.ROOT);
+    if (!seen.add(name)) {
+      return 0;
+    }
+    int depth = 0;
+    for (View other : views) {
+      if (!other.getName().equalsIgnoreCase(name)
+          && sameDialect(view.getDatabaseType(), other.getDatabaseType())
+          && mentions(view.getSql(), other.getName())) {
+        depth = Math.max(depth, 1 + viewDepth(other, views, seen));
+      }
+    }
+    seen.remove(name);
+    return depth;
+  }
+
+  private static boolean sameDialect(DatabaseType a, DatabaseType b) {
+    return a == null || b == null || a == b;
+  }
+
+  /**
+   * Whether the SQL mentions the name as a whole identifier. A match in a comment or a string only
+   * costs a harmless extra drop and re-create.
+   */
+  private static boolean mentions(String sql, String name) {
+    return Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}_])",
+            Pattern.CASE_INSENSITIVE)
+        .matcher(sql)
+        .find();
+  }
+
+  private Map<ViewKey, String> indexViewSql(Schema schema) {
+    Map<ViewKey, String> map = new HashMap<>();
+    for (View view : schema.getViews()) {
+      map.put(ViewKey.of(view), view.getSql());
+    }
+    return map;
   }
 
   private void dropFunctions(ChangeSet changeSet, Schema oldSchema, Schema newSchema) {
@@ -600,14 +697,6 @@ public class SchemaDiffEngine {
     return map;
   }
 
-  private Map<String, View> indexViewsByName(Schema schema) {
-    Map<String, View> map = new HashMap<>();
-    for (View view : schema.getViews()) {
-      map.put(view.getName(), view);
-    }
-    return map;
-  }
-
   private boolean keyExistsIn(Key key, List<Key> keys) {
     for (Key candidate : keys) {
       if (keysEqual(candidate, key)) {
@@ -645,11 +734,6 @@ public class SchemaDiffEngine {
       }
     }
     return false;
-  }
-
-  private boolean viewsEqual(View a, View b) {
-    return java.util.Objects.equals(a.getSql(), b.getSql())
-        && java.util.Objects.equals(a.getDatabaseType(), b.getDatabaseType());
   }
 
   private boolean containsRelation(List<Relation> relations, Relation target) {

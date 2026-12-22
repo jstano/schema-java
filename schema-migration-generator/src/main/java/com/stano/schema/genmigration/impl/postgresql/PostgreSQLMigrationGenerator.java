@@ -536,6 +536,9 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
                 + " ("
                 + change.getKey().getColumnsAsString()
                 + ")"
+                + (change.getKey().getInclude() != null && !change.getKey().getInclude().isEmpty()
+                    ? " INCLUDE (" + change.getKey().getInclude() + ")"
+                    : "")
                 + (change.getKey().getFilter() != null
                     ? " WHERE " + change.getKey().getFilter()
                     : ""));
@@ -640,7 +643,7 @@ public class PostgreSQLMigrationGenerator extends MigrationGenerator {
         Naming.foreignKeyName(
             DatabaseType.POSTGRESQL, change.getRelation().getFromTableName(), change.getOrdinal());
     w.println(
-        "ALTER TABLE "
+        "ALTER TABLE IF EXISTS "
             + change.getRelation().getFromTableName()
             + " DROP CONSTRAINT IF EXISTS "
             + fkName);

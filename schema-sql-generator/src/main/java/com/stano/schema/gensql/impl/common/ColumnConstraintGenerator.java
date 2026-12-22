@@ -119,7 +119,9 @@ public class ColumnConstraintGenerator extends BaseGenerator {
     return String.format(
         "%s in (%s)",
         column.getName(),
-        enumValues.stream().map(it -> "'" + it.getCode() + "'").collect(Collectors.joining(",")));
+        enumValues.stream()
+            .map(it -> "'" + it.getCode().replace("'", "''") + "'")
+            .collect(Collectors.joining(",")));
   }
 
   private String buildMinMaxCheckClause(Column column) {

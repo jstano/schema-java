@@ -71,7 +71,7 @@ public class H2ColumnTypeMapper extends ColumnTypeMapper {
     }
     String values =
         schema.getEnumType(column.getEnumType()).getValues().stream()
-            .map(v -> "'" + v.getCode() + "'")
+            .map(v -> "'" + v.getCode().replace("'", "''") + "'")
             .collect(Collectors.joining(","));
     return "enum(" + values + ")";
   }

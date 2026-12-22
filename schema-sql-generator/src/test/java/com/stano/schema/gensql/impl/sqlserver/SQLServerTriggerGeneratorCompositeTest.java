@@ -81,14 +81,10 @@ class SQLServerTriggerGeneratorCompositeTest {
         "expected an update() check per column, got: " + output);
     assertTrue(
         output.contains(
-            "if (select count(*) from Inserted where parent_id is not null and org_id is not"
-                + " null) > 0"),
-        "expected an all-columns not-null guard, got: " + output);
-    assertTrue(
-        output.contains(
-            "if (select count(*) from app.parent p,Inserted i where p.id = i.parent_id and"
-                + " p.org_id = i.org_id) = 0"),
-        "expected all column pairs ANDed in the parent-match clause, got: " + output);
+            "if exists (select 1 from Inserted i where i.parent_id is not null and i.org_id is not"
+                + " null and not exists (select 1 from app.parent p where p.id = i.parent_id and"
+                + " p.org_id = i.org_id))"),
+        "expected every inserted row with a complete key to need a parent, got: " + output);
     assertTrue(
         output.contains("raiserror ('The parent_id, org_id''s value doesn''t exist in the"),
         "expected all columns comma-joined in the error message, got: " + output);

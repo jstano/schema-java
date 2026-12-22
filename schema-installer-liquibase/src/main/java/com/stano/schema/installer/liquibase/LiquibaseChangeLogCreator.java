@@ -27,10 +27,16 @@ public class LiquibaseChangeLogCreator {
           "   xsi:schemaLocation=\"http://www.liquibase.org/xml/ns/dbchangelog"
               + " https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd\">");
       out.println("<changeSet id=\"install\" author=\"InstallDatabase\">");
+      // Liquibase splits on the delimiter even inside PostgreSQL's $$-quoted function bodies, so
+      // hand the whole script to the PostgreSQL driver, which parses dollar quoting correctly.
+      String splitting =
+          databaseType == DatabaseType.POSTGRESQL
+              ? " splitStatements=\"false\" stripComments=\"false\""
+              : "";
       out.println(
           String.format(
-              "<sqlFile path=\"%s\" relativeToChangelogFile=\"true\" endDelimiter=\"%s\"/>",
-              tempSqlFile.getName(), escapeXmlAttribute(endDelimiter)));
+              "<sqlFile path=\"%s\" relativeToChangelogFile=\"true\" endDelimiter=\"%s\"%s/>",
+              tempSqlFile.getName(), escapeXmlAttribute(endDelimiter), splitting));
       out.println("</changeSet>");
       out.println("</databaseChangeLog>");
     }

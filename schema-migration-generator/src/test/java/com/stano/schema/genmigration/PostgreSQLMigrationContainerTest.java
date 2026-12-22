@@ -3,7 +3,9 @@ package com.stano.schema.genmigration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.stano.schema.model.DatabaseType;
+import com.stano.schema.model.Schema;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,41 @@ class PostgreSQLMigrationContainerTest extends MigrationContainerTestBase {
       run(connection, migration(load("defaults-v1"), load("defaults-v2")));
 
       assertEquals(1, count(connection, "Account where Token is not null"));
+    }
+  }
+
+  @Test
+  @DisplayName("installs an enum whose code contains a quote")
+  void installsEnumCodeWithQuote() throws Exception {
+    Schema schema =
+        parse(
+            "<enum name=\"mood\"><value name=\"A\" code=\"it's\"/></enum>"
+                + "<table name=\"t\"><columns><column name=\"m\" type=\"enum\""
+                + " enumType=\"mood\"/></columns></table>");
+    try (Connection connection = newDatabase("enum_quote")) {
+      run(connection, install(schema));
+
+      execute(connection, "insert into t values ('it''s')");
+
+      assertEquals(1, count(connection, "t"));
+    }
+  }
+
+  @Test
+  @DisplayName("installs citext for a database owner who is not a superuser")
+  void installsCitextAsDatabaseOwner() throws Exception {
+    Schema schema =
+        parse("<table name=\"t\"><columns><column name=\"c\" type=\"citext\"/></columns></table>");
+    try (Connection admin = newDatabase("citext_owner")) {
+      execute(admin, "create role app_owner login password 'pw'");
+      execute(admin, "alter database citext_owner owner to app_owner");
+    }
+    try (Connection connection =
+        DriverManager.getConnection(databaseUrl("citext_owner"), "app_owner", "pw")) {
+      run(connection, install(schema));
+
+      execute(connection, "insert into t values ('x')");
+      assertEquals(1, count(connection, "t where c = 'X'"));
     }
   }
 }

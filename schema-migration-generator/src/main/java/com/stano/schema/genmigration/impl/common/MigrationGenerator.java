@@ -45,6 +45,7 @@ import com.stano.schema.model.OtherSql;
 import com.stano.schema.model.Relation;
 import com.stano.schema.model.Schema;
 import com.stano.schema.model.Table;
+import com.stano.schema.model.View;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
@@ -171,7 +172,7 @@ public abstract class MigrationGenerator {
     } else if (change instanceof DropProcedureChange c) {
       generateDropProcedure(c);
     } else if (change instanceof AddViewChange c) {
-      if (appliesToThisDialect(c.getView().getDatabaseType())) {
+      if (appliesToThisDialect(c.getView().getDatabaseType()) && !isOverridden(c.getView())) {
         generateAddView(c);
       }
     } else if (change instanceof DropViewChange c) {
@@ -319,6 +320,20 @@ public abstract class MigrationGenerator {
    * override it to either alter the native type or regenerate the per-column check constraints.
    */
   protected void generateModifyEnumType(ModifyEnumTypeChange change) {}
+
+  /**
+   * Whether a view with no database type is replaced, for this dialect, by a definition of the same
+   * name written for it - as in a fresh install.
+   */
+  private boolean isOverridden(View view) {
+    return view.getDatabaseType() == null
+        && options.getSchema() != null
+        && options.getSchema().getViews().stream()
+            .anyMatch(
+                other ->
+                    other.getDatabaseType() == options.getDatabaseType()
+                        && other.getName().equalsIgnoreCase(view.getName()));
+  }
 
   /**
    * Returns whether an object restricted to {@code objectDatabaseType} applies to the dialect this

@@ -483,9 +483,12 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
                   + change.getTableName()
                   + " ADD CONSTRAINT "
                   + pkName
-                  + " PRIMARY KEY ("
+                  + " PRIMARY KEY "
+                  + (change.getKey().isCluster() ? "CLUSTERED" : "NONCLUSTERED")
+                  + " ("
                   + change.getKey().getColumnsAsString()
-                  + ")");
+                  + ")"
+                  + compression(change.getKey()));
         }
         break;
       case UNIQUE:
@@ -502,9 +505,12 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
                   + change.getTableName()
                   + " ADD CONSTRAINT "
                   + constraintName
-                  + " UNIQUE ("
+                  + " UNIQUE "
+                  + (change.getKey().isCluster() ? "CLUSTERED " : "")
+                  + "("
                   + change.getKey().getColumnsAsString()
-                  + ")");
+                  + ")"
+                  + compression(change.getKey()));
         }
         break;
       case INDEX:
@@ -523,14 +529,26 @@ public class SQLServerMigrationGenerator extends MigrationGenerator {
                   + " ("
                   + change.getKey().getColumnsAsString()
                   + ")"
+                  + include(change.getKey())
                   + (change.getKey().getFilter() != null
                       ? " WHERE " + change.getKey().getFilter()
-                      : ""));
+                      : "")
+                  + compression(change.getKey()));
         }
         break;
     }
     w.print(options.getStatementSeparator());
     w.println();
+  }
+
+  private static String include(Key key) {
+    return key.getInclude() == null || key.getInclude().isEmpty()
+        ? ""
+        : " INCLUDE (" + key.getInclude() + ")";
+  }
+
+  private static String compression(Key key) {
+    return key.isCompress() ? " WITH (DATA_COMPRESSION = PAGE)" : "";
   }
 
   @Override

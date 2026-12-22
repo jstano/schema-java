@@ -57,8 +57,7 @@ public class SQLServerGenerator extends SQLGenerator {
   private void createSchemas() {
 
     List<String> schemaNames =
-        schema.getTables().stream()
-            .map(Table::getSchemaName)
+        getReferencedSchemaNames().stream()
             .map(name -> name.equalsIgnoreCase("public") ? "dbo" : name)
             .filter(name -> !name.equalsIgnoreCase("dbo"))
             .collect(

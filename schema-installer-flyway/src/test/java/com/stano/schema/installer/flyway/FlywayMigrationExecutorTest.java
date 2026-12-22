@@ -142,4 +142,23 @@ class FlywayMigrationExecutorTest {
 
     directory.delete();
   }
+
+  @Test
+  @DisplayName("executeSqlFile stores ${...} in the install script literally")
+  void executeSqlFileDoesNotReplacePlaceholders() throws Exception {
+    File script = File.createTempFile("test_placeholder", ".sql");
+    Files.writeString(
+        script.toPath(),
+        "create table greeting (message varchar(50));\n"
+            + "insert into greeting values ('Hello ${name}');");
+
+    executor.executeSqlFile(DatabaseType.H2, script, conn);
+
+    try (var statement = conn.createStatement();
+        var rs = statement.executeQuery("select message from greeting")) {
+      assertTrue(rs.next());
+      assertEquals("Hello ${name}", rs.getString(1));
+    }
+    script.delete();
+  }
 }

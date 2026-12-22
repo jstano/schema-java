@@ -347,7 +347,7 @@ public class H2MigrationGenerator extends MigrationGenerator {
         Naming.foreignKeyName(
             DatabaseType.H2, change.getRelation().getFromTableName(), change.getOrdinal());
     w.println(
-        "ALTER TABLE "
+        "ALTER TABLE IF EXISTS "
             + change.getRelation().getFromTableName()
             + " DROP CONSTRAINT IF EXISTS "
             + fkName);

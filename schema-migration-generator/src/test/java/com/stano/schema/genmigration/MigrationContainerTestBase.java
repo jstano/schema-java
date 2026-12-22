@@ -11,10 +11,12 @@ import com.stano.schema.model.BooleanMode;
 import com.stano.schema.model.DatabaseType;
 import com.stano.schema.model.Schema;
 import com.stano.schema.parser.SchemaParser;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -146,7 +148,7 @@ abstract class MigrationContainerTestBase {
     }
   }
 
-  private String install(Schema schema) {
+  protected String install(Schema schema) {
     StringWriter sw = new StringWriter();
     new SQLGeneratorFactory()
         .createSQLGenerator(
@@ -196,5 +198,84 @@ abstract class MigrationContainerTestBase {
       rows.next();
       return rows.getInt(1);
     }
+  }
+
+  private static final String ID = "<column name=\"id\" type=\"int\" required=\"true\"/>";
+  private static final String PRIMARY_KEY = "<keys><primary><column name=\"id\"/></primary></keys>";
+
+  @Test
+  @DisplayName("drops related tables whichever order they are declared in, and can be run twice")
+  void dropsRelatedTables() throws Exception {
+    String keep = "<table name=\"keep\"><columns>" + ID + "</columns></table>";
+    Schema v1 =
+        parse(
+            keep
+                + relatedTable("account", "invoice_id", "invoice")
+                + relatedTable("invoice", "account_id", "account"));
+    Schema v2 = parse(keep);
+    try (Connection connection = newDatabase("drop_related")) {
+      run(connection, install(v1));
+      String migration = migration(v1, v2);
+
+      run(connection, migration);
+      run(connection, migration);
+
+      assertThrows(SQLException.class, () -> count(connection, "account"), migration);
+      assertThrows(SQLException.class, () -> count(connection, "invoice"), migration);
+    }
+  }
+
+  @Test
+  @DisplayName("changes a view that other views read, and can be run twice")
+  void changesViewReadByOtherViews() throws Exception {
+    String table = "<table name=\"t\"><columns>" + ID + "</columns></table>";
+    // Declared dependents-first, so declaration order is the wrong order for creating them.
+    String dependents =
+        "<view name=\"top_view\">select id from middle_view</view>"
+            + "<view name=\"middle_view\">select id from base_view</view>";
+    Schema v1 = parse(table + "<view name=\"base_view\">select id from t</view>");
+    Schema v2 = parse(table + dependents + "<view name=\"base_view\">select id from t</view>");
+    Schema v3 =
+        parse(
+            table
+                + dependents
+                + "<view name=\"base_view\">select id from t where id > 1</view>"
+                    .replace("id > 1", "id &gt; 1"));
+    try (Connection connection = newDatabase("view_chain")) {
+      run(connection, install(v1));
+      execute(connection, "insert into t (id) values (1)");
+      execute(connection, "insert into t (id) values (2)");
+      run(connection, migration(v1, v2));
+      String migration = migration(v2, v3);
+
+      run(connection, migration);
+      run(connection, migration);
+
+      assertEquals(1, count(connection, "top_view"), migration);
+    }
+  }
+
+  private static String relatedTable(String name, String column, String parent) {
+    return "<table name=\""
+        + name
+        + "\"><columns>"
+        + ID
+        + "<column name=\""
+        + column
+        + "\" type=\"int\"/></columns>"
+        + PRIMARY_KEY
+        + "<relations><relation src=\""
+        + column
+        + "\" table=\""
+        + parent
+        + "\" column=\"id\" type=\"enforce\"/></relations></table>";
+  }
+
+  protected static Schema parse(String body) throws Exception {
+    String xml = "<database xmlns=\"http://stano.com/database\">" + body + "</database>";
+    return new SchemaParser()
+        .parseSchema(
+            MigrationContainerTestBase.class.getResource("/"),
+            new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
   }
 }

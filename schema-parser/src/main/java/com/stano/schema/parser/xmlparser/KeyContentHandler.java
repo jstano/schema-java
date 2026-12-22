@@ -34,9 +34,9 @@ public class KeyContentHandler extends AbstractContentHandler {
       throws SAXException {
     if (localName.equals("primary") || localName.equals("unique") || localName.equals("index")) {
       keyType = KeyType.valueOf(localName.toUpperCase());
-      cluster = Boolean.parseBoolean(atts.getValue("cluster"));
-      compress = Boolean.parseBoolean(atts.getValue("compress"));
-      unique = Boolean.parseBoolean(atts.getValue("unique"));
+      cluster = parseBoolean(atts.getValue("cluster"));
+      compress = parseBoolean(atts.getValue("compress"));
+      unique = parseBoolean(atts.getValue("unique"));
       include = atts.getValue("include");
       // The XSD defaults "where" to "", so a blank value means no filter.
       String where = atts.getValue("where");

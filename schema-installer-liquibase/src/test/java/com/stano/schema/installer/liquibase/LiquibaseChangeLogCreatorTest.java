@@ -54,6 +54,16 @@ class LiquibaseChangeLogCreatorTest {
   }
 
   @Test
+  @DisplayName("createTempChangeLogFile doesn't let Liquibase split PostgreSQL scripts")
+  void createTempChangeLogFileDoesNotSplitPostgreSqlScripts() throws Exception {
+    File changeLogFile = creator.createTempChangeLogFile(DatabaseType.POSTGRESQL, sqlFile, ";");
+
+    String content = Files.readString(changeLogFile.toPath());
+    assertTrue(content.contains("splitStatements=\"false\""), "should not split statements");
+    assertTrue(content.contains("stripComments=\"false\""), "should keep the script verbatim");
+  }
+
+  @Test
   @DisplayName("createTempChangeLogFile includes the specified endDelimiter")
   void createTempChangeLogFileIncludesEndDelimiter() throws Exception {
     File changeLogFile = creator.createTempChangeLogFile(DatabaseType.H2, sqlFile, "GO");

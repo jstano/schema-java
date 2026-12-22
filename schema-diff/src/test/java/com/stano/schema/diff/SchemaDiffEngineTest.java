@@ -8,6 +8,7 @@ import com.stano.schema.diff.change.AddConstraintChange;
 import com.stano.schema.diff.change.AddFunctionChange;
 import com.stano.schema.diff.change.AddProcedureChange;
 import com.stano.schema.diff.change.AddTableChange;
+import com.stano.schema.diff.change.AddViewChange;
 import com.stano.schema.diff.change.DropConstraintChange;
 import com.stano.schema.diff.change.DropFunctionChange;
 import com.stano.schema.diff.change.DropKeyChange;
@@ -910,5 +911,76 @@ class SchemaDiffEngineTest {
                 c ->
                     c instanceof ModifyColumnChange modify
                         && modify.getTableName().equals("users")));
+  }
+
+  @Test
+  @DisplayName("drops the foreign keys of dropped tables before dropping the tables")
+  void dropsRelationsOfDroppedTables() {
+    Schema oldSchema = new Schema(TEST_URL);
+    Table invoice = new Table(oldSchema, null, "invoice", null, null, false);
+    invoice
+        .getRelations()
+        .add(new Relation("invoice", "account_id", "account", "id", RelationType.ENFORCE, false));
+    oldSchema.addTable(new Table(oldSchema, null, "account", null, null, false));
+    oldSchema.addTable(invoice);
+
+    List<String> changes = describe(new SchemaDiffEngine().diff(oldSchema, new Schema(TEST_URL)));
+
+    assertEquals(List.of("DropRelationChange", "DropTableChange", "DropTableChange"), changes);
+  }
+
+  @Test
+  @DisplayName("rebuilds views that read a changed view, dropping dependents first")
+  void rebuildsDependentViews() {
+    Schema oldSchema = viewChain("select 1 as id");
+    Schema newSchema = viewChain("select 2 as id");
+
+    List<String> changes = describe(new SchemaDiffEngine().diff(oldSchema, newSchema));
+
+    assertEquals(
+        List.of(
+            "drop top_view",
+            "drop middle_view",
+            "drop base_view",
+            "add base_view",
+            "add middle_view",
+            "add top_view"),
+        changes);
+  }
+
+  @Test
+  @DisplayName("reports no change for unchanged per-database views that share a name")
+  void ignoresUnchangedPerDatabaseViews() {
+    Schema oldSchema = new Schema(TEST_URL);
+    Schema newSchema = new Schema(TEST_URL);
+    for (Schema schema : List.of(oldSchema, newSchema)) {
+      schema.addView(new View(null, "v", "select 1", DatabaseType.POSTGRESQL));
+      schema.addView(new View(null, "v", "select 2", DatabaseType.SQL_SERVER));
+    }
+
+    assertTrue(new SchemaDiffEngine().diff(oldSchema, newSchema).getChanges().isEmpty());
+  }
+
+  private Schema viewChain(String baseSql) {
+    Schema schema = new Schema(TEST_URL);
+    schema.addView(new View(null, "top_view", "select * from middle_view", null));
+    schema.addView(new View(null, "middle_view", "select * from Base_View", null));
+    schema.addView(new View(null, "base_view", baseSql, null));
+    return schema;
+  }
+
+  private static List<String> describe(ChangeSet changeSet) {
+    return changeSet.getChanges().stream()
+        .map(
+            change -> {
+              if (change instanceof DropViewChange drop) {
+                return "drop " + drop.getViewName();
+              }
+              if (change instanceof AddViewChange add) {
+                return "add " + add.getView().getName();
+              }
+              return change.getClass().getSimpleName();
+            })
+        .toList();
   }
 }

@@ -21,6 +21,19 @@ public abstract class AbstractContentHandler implements ContentHandler {
     return databaseType != null && databaseType.trim().equalsIgnoreCase("sqlite");
   }
 
+  /**
+   * Reads an {@code xsd:boolean} attribute, which allows {@code 1} and {@code 0} as well as {@code
+   * true} and {@code false}, with surrounding whitespace. An absent attribute is {@code false}.
+   */
+  protected static boolean parseBoolean(String value) {
+    if (value == null) {
+      return false;
+    }
+
+    String trimmed = value.trim();
+    return trimmed.equals("true") || trimmed.equals("1");
+  }
+
   protected AbstractContentHandler(SchemaContentHandler schemaContentHandler, Schema schema) {
     this.schemaContentHandler = schemaContentHandler;
     this.schema = schema;
